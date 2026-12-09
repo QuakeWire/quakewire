@@ -1,0 +1,65 @@
+name: Collect, build and deploy
+
+# Runs the full pipeline every 30 minutes:
+#   1. pull the USGS + NWS feeds into data/store.json (committed back below)
+#   2. rebuild the static site into dist/
+#   3. deploy dist/ to GitHub Pages
+#   4. commit the updated event store so history accumulates across runs
+#
+# No secrets are required: the run uses the built-in GITHUB_TOKEN.
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: build-deploy
+  cancel-in-progress: false
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check out the repository (with the accumulated event store)
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Collect feeds (USGS earthquakes + NWS alerts)
+        run: python3 collect.py
+
+      - name: Build the static site into dist/
+        run: python3 build.py
+
+      - name: Upload the site for GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Commit the updated event store back to the repository
+        run: |
+          git config user.name "quakewire-bot"
+          git config user.email "actions@github.com"
+          git add data/store.json
+          if git diff --cached --quiet; then
+            echo "Store unchanged; nothing to commit."
+          else
+            git commit -m "Data update $(date -u +%FT%TZ)"
+            git push
+          fi
