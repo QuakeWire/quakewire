@@ -902,7 +902,7 @@ def build_alerts_index(alerts, major):
             f'<span class="small">Expires {T.esc((a["expires"] or "")[:16].replace("T", " "))} · '
             f'{T.esc(a["senderName"] or "")}</span></li>')
     body = f"""
-<h1 class="stormh">{T.BOLT}<span>Major US weather <span class="dim">warnings in effect</span></span></h1>
+<h1 class="stormh">{T.BOLT}<span>Major US weather <span class="dim">warnings</span></span></h1>
 <p>The National Weather Service currently lists <strong>{len(alerts)}</strong>
 active alerts of all kinds. <strong>{len(major)}</strong> are major warnings
 (severity Severe or Extreme) and have their own pages below. This list is

@@ -20,7 +20,7 @@ a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
 header.site{background:#10243e;color:#fff;padding:14px 16px}
 header.site .wrap,main,footer.site .wrap{max-width:960px;margin:0 auto}
 header.site a{color:#fff}
-.brand{font-size:22px;font-weight:700}
+.brand{font-size:22px;font-weight:700;text-align:center}
 .tag{color:#bcd2ea;font-size:13px;text-align:center;overflow-wrap:normal;
 word-break:normal;hyphens:none}
 nav.main{margin-top:8px;font-size:14px}
@@ -110,7 +110,7 @@ def page(title, description, root, body, build_stamp, head_extra=""):
 <body>
 <header class="site"><div class="wrap">
 <div class="brand"><a href="{root}index.html">QuakeWire</a></div>
-<div class="tag">Earthquake, Weather, Fire and Flood alerts — from the official feeds, minutes after they happen.</div>
+<div class="tag">Earthquake, Fire and Flood<br>Weather alerts — from the official feeds, minutes after they happen.</div>
 <nav class="main">
 <a href="{root}index.html">Home</a>
 <a href="{root}earthquakes/today/index.html">Earthquakes today</a>
