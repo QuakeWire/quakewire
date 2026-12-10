@@ -137,9 +137,14 @@ def leaflet_head(root):
 
 
 def _mag_color(m):
-    """Vivid magnitude palette (Morgan's design, previews Dec 2026)."""
+    """Magnitude palette (Morgan's design, Dec 2026): green, amber,
+    orange, red for M6-M7, purple for M8, black for M9+."""
     if m is None:
         return "#5a6a7f"
+    if m >= 9:
+        return "#000000"
+    if m >= 8:
+        return "#7b1fa2"
     if m >= 6:
         return "#d50000"
     if m >= 5:
@@ -151,19 +156,24 @@ def _mag_color(m):
 
 def vscale():
     """Vertical magnitude axis for the left of every map: M9 at the top
-    down to M2 at the bottom, icons at the map circles' true sizes,
-    M7-M9 flashing red."""
+    down to M2 at the bottom, icons at the map circles' true sizes.
+    M9 is a black star; M8 is purple; M7 red. No flashing."""
     items = []
     for m in range(9, 1, -1):
-        r = m * 2
-        c = _mag_color(m)
-        flash = ' class="msflash"' if m >= 7 else ''
-        items.append(
-            f'<span class="vsitem"><svg{flash} width="{2 * r + 2}" '
-            f'height="{2 * r + 2}" viewBox="0 0 {2 * r + 2} {2 * r + 2}">'
-            f'<circle cx="{r + 1}" cy="{r + 1}" r="{r}" fill="{c}" '
-            f'fill-opacity="0.46" stroke="{c}" stroke-width="1.5"/></svg>'
-            f'M{m}</span>')
+        if m == 9:
+            icon = ('<svg width="40" height="40" viewBox="0 0 40 40">'
+                    '<polygon points="20,1 24.5,13.9 38.1,14.1 27.2,22.4 '
+                    '31.2,35.4 20,27.6 8.8,35.4 12.8,22.4 1.9,14.1 '
+                    '15.5,13.9" fill="#000000"/></svg>')
+        else:
+            r = m * 2
+            c = _mag_color(m)
+            icon = (f'<svg width="{2 * r + 2}" height="{2 * r + 2}" '
+                    f'viewBox="0 0 {2 * r + 2} {2 * r + 2}">'
+                    f'<circle cx="{r + 1}" cy="{r + 1}" r="{r}" fill="{c}" '
+                    f'fill-opacity="0.46" stroke="{c}" '
+                    f'stroke-width="1.5"/></svg>')
+        items.append(f'<span class="vsitem">{icon}M{m}</span>')
     return '<div class="vscale">' + "".join(items) + '</div>'
 
 
@@ -201,7 +211,8 @@ def map_card(title, points, center=None, zoom=None, tall=False):
   map.on("blur", function() { map.scrollWheelZoom.disable(); });
   function esc(s) { var d = document.createElement("div");
     d.textContent = s || ""; return d.innerHTML; }
-  function col(m) { return m >= 6 ? "#d50000" : m >= 5 ? "#ff6d00"
+  function col(m) { return m >= 9 ? "#000000" : m >= 8 ? "#7b1fa2"
+    : m >= 6 ? "#d50000" : m >= 5 ? "#ff6d00"
     : m >= 4 ? "#ffab00" : "#00c853"; }
   var pts = __PAYLOAD__;
   pts.forEach(function(p) {
@@ -412,19 +423,55 @@ warnings use weather.gov or a weather radio.</p>
       + ". Press \\u201cStart watching\\u201d when ready.";
     save();
   }
+  function geocodeAny(q) {
+    var answered = false;
+    function viaOpenMeteo() {
+      return fetch("https://geocoding-api.open-meteo.com/v1/search?count=1"
+        + "&language=en&format=json&name=" + encodeURIComponent(q))
+        .then(function(r) { return r.json(); })
+        .then(function(j) {
+          answered = true;
+          if (j && j.results && j.results.length) {
+            var g = j.results[0];
+            var label = (g.name || q) + (g.admin1 ? ", " + g.admin1 : "")
+              + (g.country_code && g.country_code !== "US" && g.country
+                 ? ", " + g.country : "");
+            return {lat: g.latitude, lon: g.longitude, label: label};
+          }
+          return null;
+        });
+    }
+    function viaNominatim() {
+      return fetch("https://nominatim.openstreetmap.org/search?format=jsonv2"
+        + "&limit=1&q=" + encodeURIComponent(q))
+        .then(function(r) { return r.json(); })
+        .then(function(j) {
+          answered = true;
+          if (!j || !j.length) { return null; }
+          return {lat: parseFloat(j[0].lat), lon: parseFloat(j[0].lon),
+                  label: j[0].display_name.split(",").slice(0, 2).join(",")};
+        });
+    }
+    return viaOpenMeteo()
+      .then(function(res) { return res || viaNominatim(); })
+      .catch(function() {
+        return viaNominatim().catch(function() { return null; });
+      })
+      .then(function(res) { return {res: res, answered: answered}; });
+  }
   function geocode(q) {
     status.textContent = "Looking up " + q + "\\u2026";
-    fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="
-      + encodeURIComponent(q))
-      .then(function(r) { return r.json(); })
-      .then(function(j) {
-        if (!j.length) { status.textContent = "That place was not found "
-          + "\\u2014 try a nearby town or a ZIP code."; return; }
-        setPlace(parseFloat(j[0].lat), parseFloat(j[0].lon),
-          j[0].display_name.split(",").slice(0, 2).join(","));
-      })
-      .catch(function() { status.textContent = "The place lookup did not "
-        + "answer \\u2014 please try again."; });
+    geocodeAny(q).then(function(out) {
+      if (out.res) {
+        setPlace(out.res.lat, out.res.lon, out.res.label);
+      } else if (out.answered) {
+        status.textContent = "That place was not found \\u2014 try a nearby "
+          + "town or a ZIP code.";
+      } else {
+        status.textContent = "The place lookup did not answer \\u2014 please "
+          + "try again.";
+      }
+    });
   }
   function getData() {
     if (!dataPromise) {
@@ -863,7 +910,7 @@ rebuilt from the live feed on every update; expired warnings are removed.</p>
 {T.notice_box()}
 <div class="card"><h2>Find a warning</h2>
 <div class="searchrow">
-<input type="text" id="sq" placeholder="Filter by type, place or office — e.g. tornado, Texas, Houston">
+<input type="text" id="sq" placeholder="Filter by type or place - e.g. Tornado, Texas">
 </div>
 <p class="small" id="scount">Showing all {len(major)} major warnings.</p>
 <ul class="events" id="alist">{''.join(lis) if lis else '<li>No major warnings are in effect right now.</li>'}</ul>
@@ -1048,7 +1095,8 @@ records, not of all earthquake history.</p>
     var h = Math.sin(x / 2) * Math.sin(x / 2) + Math.cos(a * Math.PI / 180)
       * Math.cos(c * Math.PI / 180) * Math.sin(y / 2) * Math.sin(y / 2);
     return 2 * R * Math.asin(Math.sqrt(h)); }
-  function col(m) { return m >= 6 ? "#d50000" : m >= 5 ? "#ff6d00"
+  function col(m) { return m >= 9 ? "#000000" : m >= 8 ? "#7b1fa2"
+    : m >= 6 ? "#d50000" : m >= 5 ? "#ff6d00"
     : m >= 4 ? "#ffab00" : "#00c853"; }
   function fmtT(ms) { return new Date(ms).toISOString().replace("T", " ")
     .slice(0, 16) + " UTC"; }
@@ -1060,6 +1108,35 @@ records, not of all earthquake history.</p>
         .catch(function() { return []; });
     }
     return cache[key];
+  }
+  function drawMap(lat, lon, radius, label, hits) {
+    if (!map) {
+      map = L.map("smap", {scrollWheelZoom: false});
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        {maxZoom: 12, attribution: "&copy; OpenStreetMap contributors"})
+        .addTo(map);
+      map.on("focus", function() { map.scrollWheelZoom.enable(); });
+      map.on("blur", function() { map.scrollWheelZoom.disable(); });
+      layer = L.layerGroup().addTo(map);
+    }
+    map.invalidateSize();
+    layer.clearLayers();
+    var circle = L.circle([lat, lon], {radius: radius * 1609.34,
+      color: "#1758a6", weight: 1, fillOpacity: 0.04}).addTo(layer);
+    L.circleMarker([lat, lon], {radius: 5, color: "#1758a6",
+      fillColor: "#1758a6", fillOpacity: 0.9}).addTo(layer)
+      .bindPopup(esc(label));
+    hits.slice(0, 100).forEach(function(h) {
+      var q = h[1];
+      L.circleMarker([q[1], q[2]],
+        {radius: Math.max(4, Math.min(20, (q[3] || 2) * 2)),
+         color: col(q[3]), weight: 1.5, fillColor: col(q[3]),
+         fillOpacity: 0.46}).addTo(layer)
+        .bindPopup("<strong>M" + (q[3] == null ? "?" : q[3].toFixed(1))
+          + "</strong> " + esc(q[4]) + "<br>" + fmtT(q[5]));
+    });
+    map.fitBounds(circle.getBounds(), {padding: [16, 16]});
+    setTimeout(function() { map.invalidateSize(); }, 350);
   }
   function run(lat, lon, label) {
     var radius = parseInt($("sradius").value, 10);
@@ -1103,48 +1180,63 @@ records, not of all earthquake history.</p>
       $("sresults").innerHTML = html;
       if (window.L) {
         $("smapwrap").style.display = "";
-        if (!map) {
-          map = L.map("smap", {scrollWheelZoom: false});
-          L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-            {maxZoom: 12, attribution: "&copy; OpenStreetMap contributors"})
-            .addTo(map);
-          map.on("focus", function() { map.scrollWheelZoom.enable(); });
-          map.on("blur", function() { map.scrollWheelZoom.disable(); });
-          layer = L.layerGroup().addTo(map);
-        }
-        layer.clearLayers();
-        var circle = L.circle([lat, lon], {radius: radius * 1609.34,
-          color: "#1758a6", weight: 1, fillOpacity: 0.04}).addTo(layer);
-        L.circleMarker([lat, lon], {radius: 5, color: "#1758a6",
-          fillColor: "#1758a6", fillOpacity: 0.9}).addTo(layer)
-          .bindPopup(esc(label));
-        hits.slice(0, 100).forEach(function(h) {
-          var q = h[1];
-          L.circleMarker([q[1], q[2]],
-            {radius: Math.max(4, Math.min(20, (q[3] || 2) * 2)),
-             color: col(q[3]), weight: 1.5, fillColor: col(q[3]),
-             fillOpacity: 0.46}).addTo(layer)
-            .bindPopup("<strong>M" + (q[3] == null ? "?" : q[3].toFixed(1))
-              + "</strong> " + esc(q[4]) + "<br>" + fmtT(q[5]));
+        requestAnimationFrame(function() {
+          setTimeout(function() {
+            drawMap(lat, lon, radius, label, hits);
+          }, 120);
         });
-        map.fitBounds(circle.getBounds(), {padding: [16, 16]});
-        setTimeout(function() { map.invalidateSize(); }, 60);
       }
     });
   }
+  function geocodeAny(q) {
+    var answered = false;
+    function viaOpenMeteo() {
+      return fetch("https://geocoding-api.open-meteo.com/v1/search?count=1"
+        + "&language=en&format=json&name=" + encodeURIComponent(q))
+        .then(function(r) { return r.json(); })
+        .then(function(j) {
+          answered = true;
+          if (j && j.results && j.results.length) {
+            var g = j.results[0];
+            var label = (g.name || q) + (g.admin1 ? ", " + g.admin1 : "")
+              + (g.country_code && g.country_code !== "US" && g.country
+                 ? ", " + g.country : "");
+            return {lat: g.latitude, lon: g.longitude, label: label};
+          }
+          return null;
+        });
+    }
+    function viaNominatim() {
+      return fetch("https://nominatim.openstreetmap.org/search?format=jsonv2"
+        + "&limit=1&q=" + encodeURIComponent(q))
+        .then(function(r) { return r.json(); })
+        .then(function(j) {
+          answered = true;
+          if (!j || !j.length) { return null; }
+          return {lat: parseFloat(j[0].lat), lon: parseFloat(j[0].lon),
+                  label: j[0].display_name.split(",").slice(0, 2).join(",")};
+        });
+    }
+    return viaOpenMeteo()
+      .then(function(res) { return res || viaNominatim(); })
+      .catch(function() {
+        return viaNominatim().catch(function() { return null; });
+      })
+      .then(function(res) { return {res: res, answered: answered}; });
+  }
   function geocode(q) {
     status.textContent = "Looking up " + q + "\\u2026";
-    fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="
-      + encodeURIComponent(q))
-      .then(function(r) { return r.json(); })
-      .then(function(j) {
-        if (!j.length) { status.textContent = "That place was not found "
-          + "\\u2014 try a nearby town or a ZIP code."; return; }
-        run(parseFloat(j[0].lat), parseFloat(j[0].lon),
-            j[0].display_name.split(",").slice(0, 2).join(","));
-      })
-      .catch(function() { status.textContent = "The place lookup did not "
-        + "answer \\u2014 please try again."; });
+    geocodeAny(q).then(function(out) {
+      if (out.res) {
+        run(out.res.lat, out.res.lon, out.res.label);
+      } else if (out.answered) {
+        status.textContent = "That place was not found \\u2014 try a nearby "
+          + "town or a ZIP code.";
+      } else {
+        status.textContent = "The place lookup did not answer \\u2014 please "
+          + "try again.";
+      }
+    });
   }
   $("sgo").addEventListener("click", function() {
     var q = $("sq").value.trim();

@@ -11,7 +11,7 @@ NOTICE = ("Not a warning system. This site republishes data from official "
           "USGS and the National Weather Service. In an emergency, call 911.")
 
 CSS = """
-:root{--ink:#1a2332;--mut:#5a6a7f;--line:#d8dee7;--bg:#f7f9fb;--card:#fff;
+:root{--ink:#1a2332;--mut:#3d4c61;--line:#d8dee7;--bg:#f7f9fb;--card:#fff;
 --red:#b3261e;--org:#c2570a;--amb:#9a6b00;--grn:#1e7a34;--acc:#0b5394}
 *{box-sizing:border-box}
 body{margin:0;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
@@ -21,7 +21,8 @@ header.site{background:#10243e;color:#fff;padding:14px 16px}
 header.site .wrap,main,footer.site .wrap{max-width:960px;margin:0 auto}
 header.site a{color:#fff}
 .brand{font-size:22px;font-weight:700}
-.tag{color:#bcd2ea;font-size:13px}
+.tag{color:#bcd2ea;font-size:13px;text-align:center;overflow-wrap:normal;
+word-break:normal;hyphens:none}
 nav.main{margin-top:8px;font-size:14px}
 nav.main a{margin-right:16px;color:#dcebfb}
 main{padding:16px}
@@ -45,7 +46,7 @@ border-radius:4px;padding:1px 6px;background:#e8f3ea;color:var(--grn)}
 .stat{background:#fff;border:1px solid var(--line);border-radius:8px;
 padding:10px 16px;min-width:150px}
 .stat .n{font-size:24px;font-weight:700}.stat .l{font-size:12px;color:var(--mut)}
-.small{font-size:13px;color:var(--mut)}
+.small{font-size:14px;color:var(--mut)}
 ul.events{list-style:none;padding:0;margin:0}
 ul.events li{padding:7px 0;border-bottom:1px solid var(--line)}
 ul.events li:last-child{border-bottom:none}
@@ -109,7 +110,7 @@ def page(title, description, root, body, build_stamp, head_extra=""):
 <body>
 <header class="site"><div class="wrap">
 <div class="brand"><a href="{root}index.html">QuakeWire</a></div>
-<div class="tag">Every earthquake, storm, fire and flood — from the official feeds, minutes after they happen.</div>
+<div class="tag">Earthquake, Weather, Fire and Flood alerts — from the official feeds, minutes after they happen.</div>
 <nav class="main">
 <a href="{root}index.html">Home</a>
 <a href="{root}earthquakes/today/index.html">Earthquakes today</a>
