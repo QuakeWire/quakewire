@@ -71,6 +71,7 @@ svg.chart text{font-family:inherit}
 .msflash{animation:msflash 1.1s infinite}
 @keyframes msflash{0%,100%{opacity:1;filter:drop-shadow(0 0 3px #d50000)}50%{opacity:.3;filter:none}}
 .bolt{display:inline-block;width:30px;height:30px;vertical-align:-5px;margin-right:9px;animation:boltflash 2.8s infinite}
+.wxicon{animation:none}
 @keyframes boltflash{0%,52%,100%{opacity:.35;filter:none}56%{opacity:1;filter:drop-shadow(0 0 6px #ffc400)}62%{opacity:.45;filter:none}68%{opacity:1;filter:drop-shadow(0 0 9px #ffc400)}76%{opacity:.6;filter:none}}
 .stormh{display:flex;align-items:flex-start;gap:9px}
 .stormh .bolt{flex:none;margin:3px 0 0 0}
@@ -98,6 +99,92 @@ BOLT = ('<svg class="bolt" viewBox="0 0 100 100" aria-hidden="true">'
         '<stop offset="1" stop-color="#ff8f00"/></linearGradient></defs>'
         '<path d="M58 2 22 54h18L30 98 78 44H58L70 2z" fill="url(#boltg)" '
         'stroke="#d97706" stroke-width="2"/></svg>')
+
+import math as _math
+
+
+def _snowflake_svg():
+    arms = []
+    for k in range(6):
+        a = _math.radians(60 * k - 90)
+        dx, dy = _math.cos(a), _math.sin(a)
+        x2, y2 = 50 + 40 * dx, 50 + 40 * dy
+        arms.append(f'<line x1="50" y1="50" x2="{x2:.1f}" y2="{y2:.1f}"/>')
+        for frac, blen in ((0.55, 15), (0.8, 11)):
+            bx, by = 50 + 40 * frac * dx, 50 + 40 * frac * dy
+            for s in (-1, 1):
+                ba = a + s * _math.radians(38)
+                ex = bx + blen * _math.cos(ba)
+                ey = by + blen * _math.sin(ba)
+                arms.append(f'<line x1="{bx:.1f}" y1="{by:.1f}" '
+                            f'x2="{ex:.1f}" y2="{ey:.1f}"/>')
+    return ('<svg class="bolt wxicon" viewBox="0 0 100 100" '
+            'aria-hidden="true"><g stroke="#039be5" stroke-width="5.5" '
+            'stroke-linecap="round">' + "".join(arms) + '</g>'
+            '<circle cx="50" cy="50" r="5" fill="#039be5"/></svg>')
+
+
+SNOWFLAKE = _snowflake_svg()
+
+ICE = ('<svg class="bolt wxicon" viewBox="0 0 100 100" aria-hidden="true">'
+       '<defs><linearGradient id="iceg" x1="0" y1="0" x2="0" y2="1">'
+       '<stop offset="0" stop-color="#b3e5fc"/>'
+       '<stop offset="1" stop-color="#29b6f6"/></linearGradient></defs>'
+       '<rect x="6" y="8" width="88" height="12" rx="5" fill="url(#iceg)" '
+       'stroke="#0288d1" stroke-width="2"/>'
+       '<polygon points="16,20 30,20 23,58" fill="url(#iceg)" '
+       'stroke="#0288d1" stroke-width="2"/>'
+       '<polygon points="40,20 56,20 48,84" fill="url(#iceg)" '
+       'stroke="#0288d1" stroke-width="2"/>'
+       '<polygon points="66,20 80,20 73,50" fill="url(#iceg)" '
+       'stroke="#0288d1" stroke-width="2"/></svg>')
+
+FUNNEL = ('<svg class="bolt wxicon" viewBox="0 0 100 100" aria-hidden="true">'
+          '<defs><linearGradient id="fung" x1="0" y1="0" x2="0" y2="1">'
+          '<stop offset="0" stop-color="#b0bec5"/>'
+          '<stop offset="1" stop-color="#546e7a"/></linearGradient></defs>'
+          '<path d="M8 14h84c-6 14-16 24-26 33-4 4-7 8-8 13l-2 16c0 6-10 6-11 0'
+          'l-2-14c-1-6-4-10-9-15C24 38 14 28 8 14z" fill="url(#fung)" '
+          'stroke="#37474f" stroke-width="2"/>'
+          '<path d="M18 30c10 5 22 7 32 7s22-2 32-7" fill="none" '
+          'stroke="#37474f" stroke-width="2.5" opacity="0.45"/>'
+          '<path d="M30 48c6 3 13 4 20 4s14-1 20-4" fill="none" '
+          'stroke="#37474f" stroke-width="2.5" opacity="0.35"/></svg>')
+
+HURRICANE = ('<svg class="bolt wxicon" viewBox="0 0 100 100" '
+             'aria-hidden="true">'
+             '<path d="M50 50 L50 10a40 40 0 0 1 40 40 27 27 0 0 0-27-27 '
+             '15 15 0 0 1-13 27z" fill="#ef6c00"/>'
+             '<path d="M50 50 L50 90a40 40 0 0 1-40-40 27 27 0 0 0 27 27 '
+             '15 15 0 0 0 13-27z" fill="#fb8c00"/>'
+             '<circle cx="50" cy="50" r="8.5" fill="none" stroke="#e65100" '
+             'stroke-width="4"/></svg>')
+
+WAVE = ('<svg class="bolt wxicon" viewBox="0 0 100 100" aria-hidden="true">'
+        '<g fill="none" stroke="#1e88e5" stroke-width="8" '
+        'stroke-linecap="round">'
+        '<path d="M6 36q11-13 22 0t22 0 22 0 22 0"/>'
+        '<path d="M6 64q11-13 22 0t22 0 22 0 22 0"/></g></svg>')
+
+
+def alert_icon(event):
+    """Per-type icon for weather alert pages (Morgan's set, Dec 2026):
+    funnel cloud for tornadoes, hurricane spiral for hurricanes and
+    tropical storms, icicles for freezing spray and ice storms,
+    snowflake for winter storms, waves for floods, and the lightning
+    bolt for severe thunderstorms and everything else."""
+    e = (event or "").lower()
+    if "tornado" in e:
+        return FUNNEL
+    if "hurricane" in e or "tropical storm" in e or "typhoon" in e:
+        return HURRICANE
+    if "freezing spray" in e or "ice storm" in e:
+        return ICE
+    if "winter" in e or "blizzard" in e or "snow" in e:
+        return SNOWFLAKE
+    if "flood" in e:
+        return WAVE
+    return BOLT
 
 
 def esc(x):

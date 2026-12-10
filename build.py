@@ -157,22 +157,17 @@ def _mag_color(m):
 def vscale():
     """Vertical magnitude axis for the left of every map: M9 at the top
     down to M2 at the bottom, icons at the map circles' true sizes.
-    M9 is a black star; M8 is purple; M7 red. No flashing."""
+    M9 is a black circle like the rest (Morgan, Dec 10); M8 purple;
+    M7 red. No flashing."""
     items = []
     for m in range(9, 1, -1):
-        if m == 9:
-            icon = ('<svg width="40" height="40" viewBox="0 0 40 40">'
-                    '<polygon points="20,1 24.5,13.9 38.1,14.1 27.2,22.4 '
-                    '31.2,35.4 20,27.6 8.8,35.4 12.8,22.4 1.9,14.1 '
-                    '15.5,13.9" fill="#000000"/></svg>')
-        else:
-            r = m * 2
-            c = _mag_color(m)
-            icon = (f'<svg width="{2 * r + 2}" height="{2 * r + 2}" '
-                    f'viewBox="0 0 {2 * r + 2} {2 * r + 2}">'
-                    f'<circle cx="{r + 1}" cy="{r + 1}" r="{r}" fill="{c}" '
-                    f'fill-opacity="0.46" stroke="{c}" '
-                    f'stroke-width="1.5"/></svg>')
+        r = m * 2
+        c = _mag_color(m)
+        icon = (f'<svg width="{2 * r + 2}" height="{2 * r + 2}" '
+                f'viewBox="0 0 {2 * r + 2} {2 * r + 2}">'
+                f'<circle cx="{r + 1}" cy="{r + 1}" r="{r}" fill="{c}" '
+                f'fill-opacity="0.46" stroke="{c}" '
+                f'stroke-width="1.5"/></svg>')
         items.append(f'<span class="vsitem">{icon}M{m}</span>')
     return '<div class="vscale">' + "".join(items) + '</div>'
 
@@ -886,7 +881,7 @@ def build_alert_page(a, root):
         return "".join(f"<p>{T.esc(p)}</p>" for p in ps if p)
 
     body = f"""
-<h1 class="stormh">{T.BOLT}<span><span class="sev {T.esc(a['severity'])}">{T.esc(a['event'])}</span> — {T.esc(a['areaDesc'] or '')}</span></h1>
+<h1 class="stormh">{T.alert_icon(a['event'])}<span><span class="sev {T.esc(a['severity'])}">{T.esc(a['event'])}</span> — {T.esc(a['areaDesc'] or '')}</span></h1>
 {T.notice_box()}
 <p><strong>{T.esc(a['headline'] or '')}</strong></p>
 <div class="card"><table>{rows}</table></div>
