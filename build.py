@@ -137,15 +137,34 @@ def leaflet_head(root):
 
 
 def _mag_color(m):
+    """Vivid magnitude palette (Morgan's design, previews Dec 2026)."""
     if m is None:
         return "#5a6a7f"
     if m >= 6:
-        return "#b3261e"
+        return "#d50000"
     if m >= 5:
-        return "#c2570a"
+        return "#ff6d00"
     if m >= 4:
-        return "#9a6b00"
-    return "#1e7a34"
+        return "#ffab00"
+    return "#00c853"
+
+
+def vscale():
+    """Vertical magnitude axis for the left of every map: M9 at the top
+    down to M2 at the bottom, icons at the map circles' true sizes,
+    M7-M9 flashing red."""
+    items = []
+    for m in range(9, 1, -1):
+        r = m * 2
+        c = _mag_color(m)
+        flash = ' class="msflash"' if m >= 7 else ''
+        items.append(
+            f'<span class="vsitem"><svg{flash} width="{2 * r + 2}" '
+            f'height="{2 * r + 2}" viewBox="0 0 {2 * r + 2} {2 * r + 2}">'
+            f'<circle cx="{r + 1}" cy="{r + 1}" r="{r}" fill="{c}" '
+            f'fill-opacity="0.46" stroke="{c}" stroke-width="1.5"/></svg>'
+            f'M{m}</span>')
+    return '<div class="vscale">' + "".join(items) + '</div>'
 
 
 def map_card(title, points, center=None, zoom=None, tall=False):
@@ -182,18 +201,21 @@ def map_card(title, points, center=None, zoom=None, tall=False):
   map.on("blur", function() { map.scrollWheelZoom.disable(); });
   function esc(s) { var d = document.createElement("div");
     d.textContent = s || ""; return d.innerHTML; }
-  function col(m) { return m >= 6 ? "#b3261e" : m >= 5 ? "#c2570a"
-    : m >= 4 ? "#9a6b00" : "#1e7a34"; }
+  function col(m) { return m >= 6 ? "#d50000" : m >= 5 ? "#ff6d00"
+    : m >= 4 ? "#ffab00" : "#00c853"; }
   var pts = __PAYLOAD__;
   pts.forEach(function(p) {
     var c = L.circleMarker([p[0], p[1]],
-      {radius: Math.max(4, Math.min(16, (p[2] || 2) * 2)),
-       color: col(p[2]), weight: 1, fillColor: col(p[2]), fillOpacity: 0.6});
+      {radius: Math.max(4, Math.min(20, (p[2] || 2) * 2)),
+       color: col(p[2]), weight: 1.5, fillColor: col(p[2]), fillOpacity: 0.46});
     var h = "<strong>M" + (p[2] == null ? "?" : p[2].toFixed(1)) + "</strong> "
       + esc(p[3]) + (p[5] ? "<br>" + esc(p[5]) : "");
     if (p[4]) { h += '<br><a href="' + p[4] + '">Details \\u2192</a>'; }
     c.bindPopup(h);
     c.addTo(map);
+  });
+  window.addEventListener("load", function() {
+    setTimeout(function() { map.invalidateSize(); }, 60);
   });
 })();
 """
@@ -202,7 +224,8 @@ def map_card(title, points, center=None, zoom=None, tall=False):
     cls = "map tall" if tall else "map"
     return f"""
 <div class="card"><h2>{T.esc(title)}</h2>
-<div id="{mid}" class="{cls}"><p class="small" style="padding:10px">The interactive map needs JavaScript — you can also <a href="https://www.openstreetmap.org/#map=3/20/0">browse the map on OpenStreetMap</a>.</p></div>
+<div class="mapwrap">{vscale()}
+<div id="{mid}" class="{cls}"><p class="small" style="padding:10px">The interactive map needs JavaScript — you can also <a href="https://www.openstreetmap.org/#map=3/20/0">browse the map on OpenStreetMap</a>.</p></div></div>
 <p class="small">Circles are sized and coloured by magnitude. Map © OpenStreetMap contributors; earthquake data: USGS.</p>
 <script>{js}</script></div>
 """
@@ -275,6 +298,310 @@ def daily_series(events, days=30):
 
 # ---------- page builders ----------
 
+def watch_card():
+    """The 'Watch my area' panel (homepage). While the page stays open it
+    polls the NWS directly and checks our 30-day quake file; settings are
+    kept in the visitor's own browser. It is a watch aid, not a warning
+    system, and the copy says so."""
+    return """
+<div class="card watchcard" id="watchcard">
+<h2>Watch my area</h2>
+<p class="small">While this page stays open, it checks the National Weather
+Service and our earthquake records every few minutes. If a severe storm
+warning covers your location, or a significant earthquake lands inside your
+chosen distance, the panel below turns red and pulses, a pop-up shows the
+danger, and — if you tick the chime — it sounds. <strong>Watch only works
+while this page is open.</strong> It is not a warning system: for official
+warnings use weather.gov or a weather radio.</p>
+<div class="searchrow">
+<input type="text" id="wq" placeholder="Town, city or ZIP to watch">
+<button id="wgo">Set location</button>
+<button id="wloc" class="ghost">Use my location</button>
+</div>
+<div class="searchrow">
+<label class="wlab">Earthquakes within <select id="wqr"><option>10</option><option>25</option><option>50</option><option>100</option></select> miles</label>
+<label class="wlab">Storm warnings <select id="wsr"><option>10</option><option>25</option><option>50</option><option>100</option></select> miles</label>
+<label class="wlab"><input type="checkbox" id="wsound"> Chime on alert</label>
+</div>
+<div class="searchrow">
+<button id="wstart">Start watching</button>
+<button id="wsim" class="ghost">Test alert (simulation)</button>
+</div>
+<p class="small" id="wstatus">Not watching yet — set a location to begin.</p>
+<div class="watchalert" id="walert" style="display:none">
+<div class="wa-title" id="walert-title"></div>
+<p id="walert-body"></p>
+<p class="small"><a id="walert-link" href="https://www.weather.gov" target="_blank" rel="noopener">See the official warning</a> · <button id="wstop" class="ghostbtn">Stop this alert</button></p>
+</div>
+<div class="watchpop" id="wpop" style="display:none">
+<div class="wp-head" id="wpop-title"></div>
+<p id="wpop-body"></p>
+<p class="small">Official source: <a id="wpop-link" href="https://www.weather.gov" target="_blank" rel="noopener">National Weather Service</a></p>
+<button id="wpop-close">Close</button>
+</div>
+</div>
+<script>
+(function() {
+  var $ = function(id) { return document.getElementById(id); };
+  var KEY = "quakewire-watch";
+  var place = null, watching = false, alertTimer = null, popTimer = null,
+      checkTimer = null, AC = null, dataPromise = null;
+  var status = $("wstatus");
+  function esc(s) { var d = document.createElement("div");
+    d.textContent = s || ""; return d.innerHTML; }
+  function havMi(a, b, c, d) { var R = 3959, x = (c - a) * Math.PI / 180,
+    y = (d - b) * Math.PI / 180;
+    var h = Math.sin(x / 2) * Math.sin(x / 2) + Math.cos(a * Math.PI / 180)
+      * Math.cos(c * Math.PI / 180) * Math.sin(y / 2) * Math.sin(y / 2);
+    return 2 * R * Math.asin(Math.sqrt(h)); }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify({
+      place: place, qr: $("wqr").value, sr: $("wsr").value,
+      sound: $("wsound").checked, on: watching })); } catch (e) {}
+  }
+  function chime() {
+    if (!$("wsound").checked) { return; }
+    try {
+      AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+      if (AC.state === "suspended") { AC.resume(); }
+      var t = AC.currentTime;
+      [880, 659].forEach(function(f, i) {
+        var o = AC.createOscillator(), g = AC.createGain();
+        o.type = "sine"; o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, t + i * 0.35);
+        g.gain.exponentialRampToValueAtTime(0.15, t + i * 0.35 + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.35 + 0.3);
+        o.connect(g); g.connect(AC.destination);
+        o.start(t + i * 0.35); o.stop(t + i * 0.35 + 0.32);
+      });
+    } catch (e) {}
+  }
+  document.addEventListener("pointerdown", function() {
+    if (AC && AC.state === "suspended") { AC.resume(); }
+  });
+  function stopAlert() {
+    if (alertTimer) { clearInterval(alertTimer); alertTimer = null; }
+    if (popTimer) { clearTimeout(popTimer); popTimer = null; }
+    $("walert").style.display = "none";
+    $("wpop").style.display = "none";
+  }
+  function showPop(title, body, link) {
+    $("wpop-title").textContent = title;
+    $("wpop-body").innerHTML = body;
+    if (link) { $("wpop-link").href = link; }
+    $("wpop").style.display = "";
+    popTimer = setTimeout(function() {
+      $("wpop").style.display = "none"; }, 9000);
+  }
+  function trigger(title, body, link) {
+    stopAlert();
+    $("walert-title").textContent = title;
+    $("walert-body").innerHTML = body;
+    if (link) { $("walert-link").href = link; }
+    $("walert").style.display = "";
+    chime();
+    setTimeout(function() { showPop(title, body, link); }, 1200);
+    alertTimer = setInterval(function() {
+      chime(); showPop(title, body, link); }, 35000);
+    status.textContent = "Alert active — the pop-up returns every 35 seconds "
+      + "while the danger lasts. Stop it with the button on the red panel.";
+  }
+  function setPlace(lat, lon, label) {
+    place = {lat: lat, lon: lon, label: label};
+    status.textContent = "Location set: " + label
+      + ". Press \\u201cStart watching\\u201d when ready.";
+    save();
+  }
+  function geocode(q) {
+    status.textContent = "Looking up " + q + "\\u2026";
+    fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="
+      + encodeURIComponent(q))
+      .then(function(r) { return r.json(); })
+      .then(function(j) {
+        if (!j.length) { status.textContent = "That place was not found "
+          + "\\u2014 try a nearby town or a ZIP code."; return; }
+        setPlace(parseFloat(j[0].lat), parseFloat(j[0].lon),
+          j[0].display_name.split(",").slice(0, 2).join(","));
+      })
+      .catch(function() { status.textContent = "The place lookup did not "
+        + "answer \\u2014 please try again."; });
+  }
+  function getData() {
+    if (!dataPromise) {
+      dataPromise = fetch("data/quakes-30.json")
+        .then(function(r) { return r.json(); })
+        .catch(function() { return []; });
+    }
+    return dataPromise;
+  }
+  function checkReal() {
+    if (!place || !watching) { return; }
+    var qr = parseInt($("wqr").value, 10);
+    getData().then(function(rows) {
+      var near = null, nd = 1e9, nearAny = null, ndAny = 1e9;
+      var dayAgo = Date.now() - 24 * 3600 * 1000;
+      rows.forEach(function(q) {
+        var d = havMi(place.lat, place.lon, q[1], q[2]);
+        if (d <= qr) {
+          if (d < ndAny) { ndAny = d; nearAny = q; }
+          if (q[5] >= dayAgo && d < nd) { nd = d; near = q; }
+        }
+      });
+      fetch("https://api.weather.gov/alerts/active?point="
+        + place.lat + "," + place.lon)
+        .then(function(r) { return r.json(); })
+        .then(function(j) {
+          var feats = (j.features || []).filter(function(f) {
+            return ["Extreme", "Severe"].indexOf(f.properties.severity) !== -1;
+          });
+          if (feats.length) {
+            var f = feats[0].properties;
+            trigger((f.event || "Severe weather").toUpperCase() + " — YOUR AREA",
+              esc(f.headline || f.event || "") + "<br><span class='small'>Issued by "
+              + esc(f.senderName || "the National Weather Service")
+              + ". This is a live warning covering your location.</span>",
+              "https://www.weather.gov");
+            return;
+          }
+          if (near) {
+            var link = near[6] ? ("earthquakes/" + near[0] + "/index.html")
+              : near[7];
+            trigger("EARTHQUAKE NEAR YOU — M"
+              + (near[3] == null ? "?" : near[3].toFixed(1)),
+              esc(near[4]) + " — about " + Math.round(nd) + " miles from "
+              + esc(place.label) + ", inside your " + qr
+              + "-mile earthquake radius, in the last 24 hours.", link);
+            return;
+          }
+          var note = nearAny ? (" The most recent quake inside your radius was M"
+            + (nearAny[3] == null ? "?" : nearAny[3].toFixed(1)) + ", about "
+            + Math.round(ndAny) + " miles away.") : "";
+          status.textContent = "Watching " + place.label + " — no severe "
+            + "warnings covering your location and no significant earthquakes "
+            + "inside your radius in the last 24 hours." + note
+            + " Checks repeat every few minutes while this page is open.";
+        })
+        .catch(function() {
+          status.textContent = "Watching " + place.label + " — the weather "
+            + "service check did not answer just now; it will retry on the "
+            + "next cycle.";
+        });
+    });
+  }
+  function startWatch() {
+    if (!place) { status.textContent = "Set a location first, then start "
+      + "watching."; return; }
+    watching = true;
+    $("wstart").textContent = "Stop watching";
+    status.textContent = "Watching " + place.label + " — checking the Weather "
+      + "Service and our earthquake records now.";
+    checkReal();
+    checkTimer = setInterval(checkReal, 5 * 60 * 1000);
+    save();
+  }
+  function stopWatch() {
+    watching = false;
+    $("wstart").textContent = "Start watching";
+    if (checkTimer) { clearInterval(checkTimer); checkTimer = null; }
+    stopAlert();
+    status.textContent = "Watch stopped. Your settings are kept in this "
+      + "browser for next time.";
+    save();
+  }
+  $("wgo").addEventListener("click", function() {
+    var q = $("wq").value.trim();
+    if (q) { geocode(q); } else { status.textContent = "Type a town, city "
+      + "or ZIP first."; }
+  });
+  $("wloc").addEventListener("click", function() {
+    if (!navigator.geolocation) { status.textContent = "This browser does "
+      + "not share its location."; return; }
+    navigator.geolocation.getCurrentPosition(function(p) {
+      setPlace(p.coords.latitude, p.coords.longitude, "your location");
+    }, function() { status.textContent = "Location was not shared — type a "
+      + "place instead."; });
+  });
+  $("wstart").addEventListener("click", function() {
+    if (watching) { stopWatch(); } else { startWatch(); }
+  });
+  ["wqr", "wsr", "wsound"].forEach(function(id) {
+    $(id).addEventListener("change", save);
+  });
+  $("wsim").addEventListener("click", function() {
+    var sr = parseInt($("wsr").value, 10), qr2 = parseInt($("wqr").value, 10);
+    var stormD = 12, quakeD = 18, notes = [];
+    if (stormD <= sr) {
+      trigger("TORNADO WARNING — SIMULATED",
+        "SIMULATED ALERT — not a real warning. A tornado warning centred "
+        + "about " + stormD + " miles from your watched location, inside your "
+        + sr + "-mile storm radius. In a real alert this panel carries the "
+        + "official warning text and expiry.", "https://www.weather.gov");
+      return;
+    }
+    notes.push("the simulated tornado warning (" + stormD + " mi) is outside "
+      + "your " + sr + "-mile storm radius, so it did not trigger");
+    if (quakeD <= qr2) {
+      trigger("EARTHQUAKE NEAR YOU — M5.6 (SIMULATED)",
+        "SIMULATED ALERT — not a real earthquake. A magnitude 5.6 quake about "
+        + quakeD + " miles from your watched location, inside your " + qr2
+        + "-mile earthquake radius. Note: " + notes.join("; ") + ".",
+        "https://www.weather.gov");
+      return;
+    }
+    stopAlert();
+    status.textContent = "Test ran: " + notes.join("; ") + "; and the simulated "
+      + "M5.6 quake (" + quakeD + " mi) is outside your " + qr2
+      + "-mile earthquake radius. Nothing triggered — widen a radius and test "
+      + "again.";
+  });
+  $("wstop").addEventListener("click", function() {
+    stopAlert();
+    status.textContent = "Alert stopped. Watching continues while this page "
+      + "stays open.";
+  });
+  $("wpop-close").addEventListener("click", function() {
+    $("wpop").style.display = "none";
+  });
+  try {
+    var saved = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (saved) {
+      if (saved.qr) { $("wqr").value = saved.qr; }
+      if (saved.sr) { $("wsr").value = saved.sr; }
+      $("wsound").checked = !!saved.sound;
+      if (saved.place) {
+        place = saved.place;
+        status.textContent = "Location restored: " + place.label + ".";
+        if (saved.on) { startWatch(); }
+      }
+    }
+  } catch (e) {}
+})();
+</script>
+"""
+
+ALERT_SEARCH_JS = """<script>
+(function() {
+  var input = document.getElementById("sq");
+  var items = Array.prototype.slice.call(
+    document.querySelectorAll("#alist li[data-text]"));
+  var count = document.getElementById("scount");
+  var empty = document.getElementById("sempty");
+  if (!input || !items.length) { return; }
+  input.addEventListener("input", function() {
+    var q = input.value.trim().toLowerCase(), shown = 0;
+    items.forEach(function(li) {
+      var hit = !q || li.getAttribute("data-text").indexOf(q) !== -1;
+      li.style.display = hit ? "" : "none";
+      if (hit) { shown++; }
+    });
+    count.textContent = q ? ("Showing " + shown + " of " + items.length
+      + " major warnings.") : ("Showing all " + items.length
+      + " major warnings.");
+    empty.style.display = shown ? "none" : "";
+  });
+})();
+</script>"""
+
 def build_home(quakes, alerts, major_alerts):
     root = ""
     page_q = [q for q in quakes if q["page"]]
@@ -323,7 +650,8 @@ def build_home(quakes, alerts, major_alerts):
           f'{T.esc(peak[1])} with {peak[2]}. Counts are by UTC day; today '
           f'is partial.</p></div>')
     bands = [("4.5 – 4.9", 4.5, 5.0), ("5.0 – 5.9", 5.0, 6.0),
-             ("6.0 – 6.9", 6.0, 7.0), ("7.0 +", 7.0, 99.0)]
+             ("6.0 – 6.9", 6.0, 7.0), ("7.0 – 7.9", 7.0, 8.0),
+             ("8.0 – 8.9", 8.0, 9.0), ("9.0 +", 9.0, 99.0)]
     band_rows = []
     for lab, lo, hi in bands:
         n = sum(1 for q in quakes
@@ -341,7 +669,17 @@ def build_home(quakes, alerts, major_alerts):
     body = f"""
 <h1>Earth events today — {fmt_day(TODAY)}</h1>
 {stats}
+{watch_card()}
 {home_map}
+<div class="card"><h2>Earthquakes near you</h2>
+<p class="small">Search a year of significant earthquakes around any place —
+nearest first, with distances. We hold M4.5+ worldwide and M2.5+ in the US.</p>
+<form class="searchrow" action="search/index.html" method="get">
+<input type="text" name="q" placeholder="City, town or ZIP — e.g. Tulsa, OK">
+<button>Search</button>
+</form>
+<p class="small">More options — distance, time range, a results map — on the
+<a href="search/index.html">search page</a>.</p></div>
 <div class="card"><h2>Latest significant earthquakes</h2>
 <p class="small">Earthquakes of magnitude 4.5+ worldwide and 2.5+ in the
 United States, newest first, as published by the USGS.</p>
@@ -397,6 +735,13 @@ def build_quake_page(q, quakes, root):
     if q["lat"] is not None:
         for o in quakes:
             if o["id"] == q["id"] or o["lat"] is None:
+                continue
+            if abs(o["lat"] - q["lat"]) > 5:
+                continue
+            dlon = abs(o["lon"] - q["lon"])
+            if dlon > 180:
+                dlon = 360 - dlon
+            if dlon > 7:
                 continue
             d = geo.haversine_km(q["lat"], q["lon"], o["lat"], o["lon"])
             if d <= 500:
@@ -483,7 +828,7 @@ def build_alert_page(a, root):
         return "".join(f"<p>{T.esc(p)}</p>" for p in ps if p)
 
     body = f"""
-<h1><span class="sev {T.esc(a['severity'])}">{T.esc(a['event'])}</span> — {T.esc(a['areaDesc'] or '')}</h1>
+<h1 class="stormh">{T.BOLT}<span><span class="sev {T.esc(a['severity'])}">{T.esc(a['event'])}</span> — {T.esc(a['areaDesc'] or '')}</span></h1>
 {T.notice_box()}
 <p><strong>{T.esc(a['headline'] or '')}</strong></p>
 <div class="card"><table>{rows}</table></div>
@@ -502,19 +847,29 @@ Text © National Weather Service (NOAA), reproduced as published.</p></div>
 def build_alerts_index(alerts, major):
     lis = []
     for a in major:
+        search_text = T.esc(((a["event"] or "") + " " + (a["areaDesc"] or "")
+                             + " " + (a["senderName"] or "")).lower())
         lis.append(
-            f'<li><span class="sev {T.esc(a["severity"])}">{T.esc(a["event"])}</span> — '
+            f'<li data-text="{search_text}"><span class="sev {T.esc(a["severity"])}">{T.esc(a["event"])}</span> — '
             f'<a href="../alerts/{a["slug"]}/index.html">{T.esc(a["areaDesc"] or "—")}</a><br>'
             f'<span class="small">Expires {T.esc((a["expires"] or "")[:16].replace("T", " "))} · '
             f'{T.esc(a["senderName"] or "")}</span></li>')
     body = f"""
-<h1>Major US weather warnings in effect</h1>
+<h1 class="stormh">{T.BOLT}<span>Major US weather <span class="dim">warnings in effect</span></span></h1>
 <p>The National Weather Service currently lists <strong>{len(alerts)}</strong>
 active alerts of all kinds. <strong>{len(major)}</strong> are major warnings
 (severity Severe or Extreme) and have their own pages below. This list is
 rebuilt from the live feed on every update; expired warnings are removed.</p>
 {T.notice_box()}
-<div class="card"><ul class="events">{''.join(lis) if lis else '<li>No major warnings are in effect right now.</li>'}</ul></div>
+<div class="card"><h2>Find a warning</h2>
+<div class="searchrow">
+<input type="text" id="sq" placeholder="Filter by type, place or office — e.g. tornado, Texas, Houston">
+</div>
+<p class="small" id="scount">Showing all {len(major)} major warnings.</p>
+<ul class="events" id="alist">{''.join(lis) if lis else '<li>No major warnings are in effect right now.</li>'}</ul>
+<p class="small" id="sempty" style="display:none">No major warning matches that search right now.</p>
+</div>
+{ALERT_SEARCH_JS}
 """
     emit("alerts/", "Major weather warnings in effect — National Weather Service",
          "Every major (Severe/Extreme) National Weather Service warning currently "
@@ -626,6 +981,207 @@ near {T.esc(biggest['place'] or 'an unreported location')}.</p>
          + "\n".join(lis) + "</ul></div>", "daily_index")
 
 
+def build_search_and_data(quakes, state_names, region_names):
+    """The /search/ page plus the JSON datasets behind it and the homepage
+    watch panel. Datasets hold the significant set — M4.5+ worldwide,
+    M2.5+ in the US — selected by the rule itself rather than the page
+    flag, because backfilled history is search-only (page=False) and
+    links out to the USGS record instead of a local page."""
+    root = "../"
+    now_ms = NOW.timestamp() * 1000
+    sig = [q for q in quakes
+           if q["lat"] is not None and q["mag"] is not None
+           and (q["mag"] >= 4.5 or (q["us"] and q["mag"] >= 2.5))]
+
+    def rows(days):
+        return [[q["id"], q["lat"], q["lon"], q["mag"], q["place"],
+                 q["time_ms"], 1 if q["page"] else 0, q["url"]]
+                for q in sig if now_ms - q["time_ms"] <= days * 86400_000]
+
+    write("data/quakes-30.json", json.dumps(rows(30), ensure_ascii=False,
+                                            separators=(",", ":")))
+    write("data/quakes-365.json", json.dumps(rows(365), ensure_ascii=False,
+                                             separators=(",", ":")))
+
+    links = []
+    for name in state_names:
+        links.append(f'<a href="{root}states/{geo.slugify(name)}/index.html">'
+                     f'{T.esc(name)}</a>')
+    for name in region_names:
+        links.append(f'<a href="{root}regions/{geo.slugify(name)}/index.html">'
+                     f'{T.esc(name)}</a>')
+    places_html = " · ".join(links)
+
+    body = """
+<h1>Earthquake search</h1>
+<p>Find the significant earthquakes in our records around any place —
+nearest first, with distances. Our records hold about a year of
+earthquakes: magnitude 4.5 and above worldwide, and 2.5 and above in the
+United States. Recent events link to their page here; older history
+links to the original USGS record. This is a search of our collected
+records, not of all earthquake history.</p>
+<div class="card">
+<div class="searchrow">
+<input type="text" id="sq" placeholder="City, town or ZIP — e.g. Tulsa, OK">
+<button id="sgo">Search</button>
+<button id="sloc" class="ghost">Use my location</button>
+</div>
+<div class="searchrow">
+<label class="wlab">Within <select id="sradius"><option>25</option><option>50</option><option selected>100</option><option>250</option></select> miles</label>
+<label class="wlab">Last <select id="sdays"><option>30</option><option>90</option><option>180</option><option selected>365</option></select> days</label>
+</div>
+<p class="small" id="sstatus">Type a place to begin.</p>
+<div id="smapwrap" style="display:none"><div class="mapwrap">__VSCALE__<div id="smap" class="map tall"></div></div>
+<p class="small">Circles are sized and coloured by magnitude. Map © OpenStreetMap contributors; earthquake data: USGS.</p></div>
+<div id="sresults"></div>
+</div>
+<div class="card"><h2>Browse by place</h2>
+<p class="small">__PLACES__</p></div>
+<script>
+(function() {
+  var $ = function(id) { return document.getElementById(id); };
+  var status = $("sstatus"), cache = {}, map = null, layer = null;
+  function esc(s) { var d = document.createElement("div");
+    d.textContent = s || ""; return d.innerHTML; }
+  function havMi(a, b, c, d) { var R = 3959, x = (c - a) * Math.PI / 180,
+    y = (d - b) * Math.PI / 180;
+    var h = Math.sin(x / 2) * Math.sin(x / 2) + Math.cos(a * Math.PI / 180)
+      * Math.cos(c * Math.PI / 180) * Math.sin(y / 2) * Math.sin(y / 2);
+    return 2 * R * Math.asin(Math.sqrt(h)); }
+  function col(m) { return m >= 6 ? "#d50000" : m >= 5 ? "#ff6d00"
+    : m >= 4 ? "#ffab00" : "#00c853"; }
+  function fmtT(ms) { return new Date(ms).toISOString().replace("T", " ")
+    .slice(0, 16) + " UTC"; }
+  function load(days) {
+    var key = days <= 30 ? "30" : "365";
+    if (!cache[key]) {
+      cache[key] = fetch("../data/quakes-" + key + ".json")
+        .then(function(r) { return r.json(); })
+        .catch(function() { return []; });
+    }
+    return cache[key];
+  }
+  function run(lat, lon, label) {
+    var radius = parseInt($("sradius").value, 10);
+    var days = parseInt($("sdays").value, 10);
+    status.textContent = "Searching\\u2026";
+    load(days).then(function(rows) {
+      var cutoff = Date.now() - days * 86400 * 1000;
+      var hits = [];
+      rows.forEach(function(q) {
+        if (q[5] < cutoff) { return; }
+        var d = havMi(lat, lon, q[1], q[2]);
+        if (d <= radius) { hits.push([d, q]); }
+      });
+      hits.sort(function(a, b) { return a[0] - b[0]; });
+      status.textContent = hits.length
+        ? (hits.length + " significant earthquake" + (hits.length === 1 ? "" : "s")
+           + " within " + radius + " miles of " + label + " in the last "
+           + days + " days.")
+        : ("No significant earthquakes in our records within " + radius
+           + " miles of " + label + " in the last " + days + " days.");
+      var html = "";
+      if (hits.length) {
+        html = '<ul class="events">';
+        hits.slice(0, 15).forEach(function(h) {
+          var q = h[1];
+          var link = q[6] ? ('<a href="../earthquakes/' + q[0]
+              + '/index.html">Details \\u2192</a>')
+            : ('<a href="' + esc(q[7] || "https://earthquake.usgs.gov")
+               + '">USGS record \\u2192</a>');
+          html += "<li><strong>M" + (q[3] == null ? "?" : q[3].toFixed(1))
+            + "</strong> " + esc(q[4]) + "<br><span class=\\"small\\">about "
+            + Math.round(h[0]) + " miles away · " + fmtT(q[5]) + "</span> "
+            + link + "</li>";
+        });
+        html += "</ul>";
+        if (hits.length > 15) {
+          html += '<p class="small">Showing the 15 nearest of '
+            + hits.length + ".</p>";
+        }
+      }
+      $("sresults").innerHTML = html;
+      if (window.L) {
+        $("smapwrap").style.display = "";
+        if (!map) {
+          map = L.map("smap", {scrollWheelZoom: false});
+          L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+            {maxZoom: 12, attribution: "&copy; OpenStreetMap contributors"})
+            .addTo(map);
+          map.on("focus", function() { map.scrollWheelZoom.enable(); });
+          map.on("blur", function() { map.scrollWheelZoom.disable(); });
+          layer = L.layerGroup().addTo(map);
+        }
+        layer.clearLayers();
+        var circle = L.circle([lat, lon], {radius: radius * 1609.34,
+          color: "#1758a6", weight: 1, fillOpacity: 0.04}).addTo(layer);
+        L.circleMarker([lat, lon], {radius: 5, color: "#1758a6",
+          fillColor: "#1758a6", fillOpacity: 0.9}).addTo(layer)
+          .bindPopup(esc(label));
+        hits.slice(0, 100).forEach(function(h) {
+          var q = h[1];
+          L.circleMarker([q[1], q[2]],
+            {radius: Math.max(4, Math.min(20, (q[3] || 2) * 2)),
+             color: col(q[3]), weight: 1.5, fillColor: col(q[3]),
+             fillOpacity: 0.46}).addTo(layer)
+            .bindPopup("<strong>M" + (q[3] == null ? "?" : q[3].toFixed(1))
+              + "</strong> " + esc(q[4]) + "<br>" + fmtT(q[5]));
+        });
+        map.fitBounds(circle.getBounds(), {padding: [16, 16]});
+        setTimeout(function() { map.invalidateSize(); }, 60);
+      }
+    });
+  }
+  function geocode(q) {
+    status.textContent = "Looking up " + q + "\\u2026";
+    fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="
+      + encodeURIComponent(q))
+      .then(function(r) { return r.json(); })
+      .then(function(j) {
+        if (!j.length) { status.textContent = "That place was not found "
+          + "\\u2014 try a nearby town or a ZIP code."; return; }
+        run(parseFloat(j[0].lat), parseFloat(j[0].lon),
+            j[0].display_name.split(",").slice(0, 2).join(","));
+      })
+      .catch(function() { status.textContent = "The place lookup did not "
+        + "answer \\u2014 please try again."; });
+  }
+  $("sgo").addEventListener("click", function() {
+    var q = $("sq").value.trim();
+    if (q) { geocode(q); } else { status.textContent = "Type a place first."; }
+  });
+  $("sq").addEventListener("keydown", function(e) {
+    if (e.key === "Enter") { $("sgo").click(); }
+  });
+  $("sloc").addEventListener("click", function() {
+    if (!navigator.geolocation) { status.textContent = "This browser does "
+      + "not share its location."; return; }
+    navigator.geolocation.getCurrentPosition(function(p) {
+      run(p.coords.latitude, p.coords.longitude, "your location");
+    }, function() { status.textContent = "Location was not shared — type a "
+      + "place instead."; });
+  });
+  ["sradius", "sdays"].forEach(function(id) {
+    $(id).addEventListener("change", function() {
+      var q = $("sq").value.trim();
+      if (q) { geocode(q); }
+    });
+  });
+  var params = new URLSearchParams(location.search);
+  if (params.get("q")) {
+    $("sq").value = params.get("q");
+    geocode(params.get("q"));
+  }
+})();
+</script>
+"""
+    body = body.replace("__VSCALE__", vscale()).replace("__PLACES__", places_html)
+    emit("search/", "Earthquake search — find earthquakes near any place | QuakeWire",
+         "Search a year of significant earthquakes (USGS) around any city, town "
+         "or ZIP code: nearest first, with distances and a map.",
+         body, "search", freq="daily", head_extra=leaflet_head(root))
+
+
 def build_about():
     body = """
 <h1>About QuakeWire</h1>
@@ -644,10 +1200,16 @@ plus context computed only from other collected USGS events (for example,
 the largest earthquake within 150 km in our records).</p>
 <h2>Coverage</h2>
 <p>Earthquakes: magnitude 4.5 and above worldwide, and 2.5 and above in
-the United States. Weather: major National Weather Service warnings
-(severity Severe or Extreme) currently in effect; expired warnings are
-removed on the next update. Place-page counts cover the period stored in
-our records and are labelled as such.</p>
+the United States. Our records hold about a year of significant
+earthquakes; the most recent month has a page for every event, and the
+<a href="../search/index.html">search page</a> covers the full year
+(older results link to the USGS record). The homepage's
+&ldquo;Watch my area&rdquo; panel checks the same records, plus live
+National Weather Service warnings, while the page is open. Weather:
+major National Weather Service warnings (severity Severe or Extreme)
+currently in effect; expired warnings are removed on the next update.
+Place-page counts cover the period stored in our records and are
+labelled as such.</p>
 <h2>Not a warning system</h2>
 <p>This site is a republication service, not an alerting service, and it
 is not affiliated with USGS or NOAA. For official, life-safety
@@ -723,6 +1285,8 @@ def main():
 
     build_daily(quakes)
     build_about()
+    build_search_and_data(quakes, sorted(by_state.keys()),
+                          [n for n, _ in region_list])
 
     # 404 page
     write("404.html", T.page("Page not found", "Page not found", "",

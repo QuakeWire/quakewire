@@ -37,6 +37,10 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: One-time history backfill (only when data/backfill.pending exists)
+        if: hashFiles('data/backfill.pending') != ''
+        run: python3 backfill.py
+
       - name: Collect feeds (USGS earthquakes + NWS alerts)
         run: python3 collect.py
 
@@ -56,7 +60,7 @@ jobs:
         run: |
           git config user.name "quakewire-bot"
           git config user.email "actions@github.com"
-          git add data/store.json
+          git add -A data/
           if git diff --cached --quiet; then
             echo "Store unchanged; nothing to commit."
           else

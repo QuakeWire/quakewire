@@ -53,7 +53,41 @@ ul.events li:last-child{border-bottom:none}
 .map.tall{height:420px}
 svg.chart{width:100%;height:auto;display:block}
 svg.chart text{font-family:inherit}
+.mapwrap{display:flex;gap:10px;align-items:stretch}
+.mapwrap .map{flex:1;min-width:0}
+.vscale{display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:2px 0}
+.vsitem{display:flex;flex-direction:column;align-items:center;gap:1px;font-size:11px;font-weight:700;color:var(--ink)}
+.vsitem svg{display:block;max-width:100%;height:auto}
+.msflash{animation:msflash 1.1s infinite}
+@keyframes msflash{0%,100%{opacity:1;filter:drop-shadow(0 0 3px #d50000)}50%{opacity:.3;filter:none}}
+.bolt{display:inline-block;width:30px;height:30px;vertical-align:-5px;margin-right:9px;animation:boltflash 2.8s infinite}
+@keyframes boltflash{0%,52%,100%{opacity:.35;filter:none}56%{opacity:1;filter:drop-shadow(0 0 6px #ffc400)}62%{opacity:.45;filter:none}68%{opacity:1;filter:drop-shadow(0 0 9px #ffc400)}76%{opacity:.6;filter:none}}
+.stormh{display:flex;align-items:flex-start;gap:9px}
+.stormh .bolt{flex:none;margin:3px 0 0 0}
+.searchrow{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;align-items:center}
+.searchrow input[type="text"]{flex:1 1 200px;padding:9px 11px;font-size:15px;border:1px solid var(--line);border-radius:6px}
+.searchrow select{padding:9px;font-size:15px;border:1px solid var(--line);border-radius:6px;background:#fff}
+.searchrow button{padding:9px 16px;font-size:15px;font-weight:600;border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:6px;cursor:pointer}
+.searchrow button.ghost{background:#fff;color:var(--acc)}
+.watchcard{position:relative}
+.wlab{display:inline-flex;align-items:center;gap:6px;font-size:14px}
+.wlab select{padding:8px;font-size:14px;border:1px solid var(--line);border-radius:6px;background:#fff}
+.watchalert{border:3px solid #d50000;border-radius:8px;padding:12px 14px;margin-top:12px;background:#fff5f5;animation:wpulse 1.6s ease-in-out infinite}
+@keyframes wpulse{from{box-shadow:0 0 0 0 rgba(213,0,0,.45)}to{box-shadow:0 0 0 14px rgba(213,0,0,0)}}
+.wa-title{font-weight:800;color:#d50000;font-size:17px;letter-spacing:.02em}
+.watchpop{position:absolute;inset:12px;background:#fff;border:3px solid #d50000;border-radius:10px;padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.35);z-index:5}
+.wp-head{background:#d50000;color:#fff;font-weight:800;padding:8px 12px;border-radius:6px;font-size:16px;margin-bottom:10px}
+.watchpop button,.ghostbtn{padding:8px 14px;font-size:14px;font-weight:600;border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:6px;cursor:pointer}
+.ghostbtn{background:#fff;color:var(--acc);border-color:var(--line)}
+@media (prefers-reduced-motion: reduce){.bolt,.msflash,.watchalert{animation:none;opacity:1}}
 """
+
+BOLT = ('<svg class="bolt" viewBox="0 0 100 100" aria-hidden="true">'
+        '<defs><linearGradient id="boltg" x1="0" y1="0" x2="0" y2="1">'
+        '<stop offset="0" stop-color="#fff3b0"/><stop offset="0.55" stop-color="#ffc400"/>'
+        '<stop offset="1" stop-color="#ff8f00"/></linearGradient></defs>'
+        '<path d="M58 2 22 54h18L30 98 78 44H58L70 2z" fill="url(#boltg)" '
+        'stroke="#d97706" stroke-width="2"/></svg>')
 
 
 def esc(x):
@@ -79,6 +113,7 @@ def page(title, description, root, body, build_stamp, head_extra=""):
 <nav class="main">
 <a href="{root}index.html">Home</a>
 <a href="{root}earthquakes/today/index.html">Earthquakes today</a>
+<a href="{root}search/index.html">Search</a>
 <a href="{root}alerts/index.html">Weather alerts</a>
 <a href="{root}places/index.html">Places</a>
 <a href="{root}about/index.html">About &amp; sources</a>
