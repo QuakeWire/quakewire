@@ -1351,7 +1351,7 @@ def build_history():
     rows_html = "\n".join(rows)
     feats_html = "\n".join(feats)
     hub = f"""
-<h1 class="ptitle">Largest Earthquakes in History</h1>
+<h1 class="ptitle">The Largest Earthquakes - A Photographic History</h1>
 <p class="pdate">The biggest earthquakes ever measured — and the famous ones, told with the photographs taken at the time</p>
 <div class="card">
 <p>Every earthquake in this list comes from the US Geological Survey's
@@ -1370,7 +1370,7 @@ its own page. Source: USGS, “20 Largest Earthquakes in the World Since
 <h2>Featured stories</h2>
 {feats_html}
 """
-    emit("history/", "Largest Earthquakes in History | QuakeWire",
+    emit("history/", "The Largest Earthquakes - A Photographic History | QuakeWire",
          "The largest earthquakes ever recorded — the USGS top 20 since "
          "1900, with archive photographs and the stories of the famous "
          "ones: Valdivia 1960, Alaska 1964, Sumatra 2004, Tohoku 2011 and "
