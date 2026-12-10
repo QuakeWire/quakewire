@@ -87,12 +87,13 @@ def write(rel, content):
         fh.write(content)
 
 
-def emit(rel_dir, title, desc, body, kind, lastmod=None, freq="daily"):
+def emit(rel_dir, title, desc, body, kind, lastmod=None, freq="daily",
+         head_extra=""):
     """Write one page; rel_dir like 'earthquakes/abc/' ('' for home)."""
     depth = rel_dir.count("/")
     root = "../" * depth
     write(os.path.join(rel_dir, "index.html"),
-          T.page(title, desc, root, body, STAMP))
+          T.page(title, desc, root, body, STAMP, head_extra=head_extra))
     sitemap.append((rel_dir, lastmod or TODAY.isoformat(), freq))
     counts[kind] += 1
 
@@ -122,6 +123,156 @@ def counts_block(events, windows=(1, 7, 30)):
     return '<div class="stats">' + "".join(out) + "</div>"
 
 
+# ---------- maps and charts (gadgets) ----------
+# Maps use the vendored Leaflet library (assets/) with OpenStreetMap
+# tiles; charts are inline SVG drawn here at build time. Every figure
+# comes from the stored feed data, like everything else on the site.
+
+_map_seq = [0]
+
+
+def leaflet_head(root):
+    return (f'<link rel="stylesheet" href="{root}assets/leaflet.css">\n'
+            f'<script src="{root}assets/leaflet.js"></script>')
+
+
+def _mag_color(m):
+    if m is None:
+        return "#5a6a7f"
+    if m >= 6:
+        return "#b3261e"
+    if m >= 5:
+        return "#c2570a"
+    if m >= 4:
+        return "#9a6b00"
+    return "#1e7a34"
+
+
+def map_card(title, points, center=None, zoom=None, tall=False):
+    """points: [{lat, lon, mag, place, href|None, when}]. An interactive
+    Leaflet map; without JavaScript it degrades to an OpenStreetMap link."""
+    _map_seq[0] += 1
+    mid = f"map{_map_seq[0]}"
+    data = [[p["lat"], p["lon"], p["mag"], p["place"], p.get("href"),
+             p.get("when", "")] for p in points]
+    payload = json.dumps(data).replace("</", "<\\/")
+    if center is not None and zoom is not None:
+        view = f"map.setView([{center[0]:.3f}, {center[1]:.3f}], {zoom});"
+    elif len(points) == 1:
+        view = (f"map.setView([{points[0]['lat']:.3f}, "
+                f"{points[0]['lon']:.3f}], 5);")
+    elif points:
+        lats = [p["lat"] for p in points]
+        lons = [p["lon"] for p in points]
+        view = (f"map.fitBounds([[{min(lats):.3f}, {min(lons):.3f}], "
+                f"[{max(lats):.3f}, {max(lons):.3f}]], "
+                "{padding: [24, 24], maxZoom: 6});")
+    else:
+        view = "map.setView([20, 0], 2);"
+    js = """
+(function() {
+  var el = document.getElementById("__MID__");
+  if (!window.L || !el) { return; }
+  el.innerHTML = "";
+  var map = L.map(el, {scrollWheelZoom: false});
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    {maxZoom: 12, attribution: "&copy; OpenStreetMap contributors"}).addTo(map);
+  __VIEW__
+  map.on("focus", function() { map.scrollWheelZoom.enable(); });
+  map.on("blur", function() { map.scrollWheelZoom.disable(); });
+  function esc(s) { var d = document.createElement("div");
+    d.textContent = s || ""; return d.innerHTML; }
+  function col(m) { return m >= 6 ? "#b3261e" : m >= 5 ? "#c2570a"
+    : m >= 4 ? "#9a6b00" : "#1e7a34"; }
+  var pts = __PAYLOAD__;
+  pts.forEach(function(p) {
+    var c = L.circleMarker([p[0], p[1]],
+      {radius: Math.max(4, Math.min(16, (p[2] || 2) * 2)),
+       color: col(p[2]), weight: 1, fillColor: col(p[2]), fillOpacity: 0.6});
+    var h = "<strong>M" + (p[2] == null ? "?" : p[2].toFixed(1)) + "</strong> "
+      + esc(p[3]) + (p[5] ? "<br>" + esc(p[5]) : "");
+    if (p[4]) { h += '<br><a href="' + p[4] + '">Details \\u2192</a>'; }
+    c.bindPopup(h);
+    c.addTo(map);
+  });
+})();
+"""
+    js = (js.replace("__MID__", mid).replace("__VIEW__", view)
+          .replace("__PAYLOAD__", payload))
+    cls = "map tall" if tall else "map"
+    return f"""
+<div class="card"><h2>{T.esc(title)}</h2>
+<div id="{mid}" class="{cls}"><p class="small" style="padding:10px">The interactive map needs JavaScript — you can also <a href="https://www.openstreetmap.org/#map=3/20/0">browse the map on OpenStreetMap</a>.</p></div>
+<p class="small">Circles are sized and coloured by magnitude. Map © OpenStreetMap contributors; earthquake data: USGS.</p>
+<script>{js}</script></div>
+"""
+
+
+def bar_chart_svg(series, aria):
+    """Vertical bars for [(short_label, full_label, value)]."""
+    W, H, top_pad, bot_pad, side = 720, 190, 20, 22, 6
+    maxv = max((v for _, _, v in series), default=0) or 1
+    n = max(1, len(series))
+    bw = (W - 2 * side) / n
+    parts = [f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" '
+             f'aria-label="{T.esc(aria)}">']
+    peak_i = max(range(len(series)), key=lambda i: series[i][2]) if series else -1
+    for i, (short, full, v) in enumerate(series):
+        bh = (H - top_pad - bot_pad) * (v / maxv)
+        x = side + i * bw
+        y = H - bot_pad - bh
+        parts.append(
+            f'<rect x="{x:.1f}" y="{y:.1f}" width="{max(1.0, bw - 2):.1f}" '
+            f'height="{bh:.1f}" fill="#0b5394"><title>{T.esc(full)}: {v}</title></rect>')
+        if i == peak_i:
+            parts.append(
+                f'<text x="{x + bw / 2:.0f}" y="{y - 5:.0f}" font-size="12" '
+                f'font-weight="700" text-anchor="middle" fill="#1a2332">{v}</text>')
+    parts.append(f'<line x1="{side}" y1="{H - bot_pad}" x2="{W - side}" '
+                 f'y2="{H - bot_pad}" stroke="#d8dee7"/>')
+    for i in (0, len(series) // 2, len(series) - 1):
+        if 0 <= i < len(series):
+            parts.append(
+                f'<text x="{side + i * bw + bw / 2:.0f}" y="{H - 6}" font-size="11" '
+                f'text-anchor="middle" fill="#5a6a7f">{T.esc(series[i][0])}</text>')
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def hbar_chart_svg(rows, aria):
+    """Horizontal bars for [(label, value, color)]."""
+    W, rowh, label_w, val_w = 720, 30, 118, 64
+    H = rowh * len(rows) + 8
+    maxv = max((v for _, v, _ in rows), default=0) or 1
+    parts = [f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" '
+             f'aria-label="{T.esc(aria)}">']
+    for i, (lab, v, color) in enumerate(rows):
+        y = 4 + i * rowh
+        wdt = (W - label_w - val_w) * (v / maxv)
+        parts.append(
+            f'<text x="{label_w - 8}" y="{y + rowh / 2 + 4:.0f}" font-size="12" '
+            f'text-anchor="end" fill="#1a2332">{T.esc(lab)}</text>'
+            f'<rect x="{label_w}" y="{y + 4}" width="{max(1.0, wdt):.1f}" '
+            f'height="{rowh - 10}" fill="{color}"><title>{T.esc(lab)}: {v}</title></rect>'
+            f'<text x="{label_w + wdt + 7:.0f}" y="{y + rowh / 2 + 4:.0f}" '
+            f'font-size="12" font-weight="700" fill="#1a2332">{v:,}</text>')
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def daily_series(events, days=30):
+    """[(short_label, full_label, count)] for the last `days` UTC days,
+    oldest first, today last (partial)."""
+    by_day = defaultdict(int)
+    for q in events:
+        by_day[dt(q["time_ms"]).date()] += 1
+    out = []
+    for back in range(days - 1, -1, -1):
+        d = TODAY - timedelta(days=back)
+        out.append((d.strftime("%b %-d"), fmt_day(d), by_day.get(d, 0)))
+    return out
+
+
 # ---------- page builders ----------
 
 def build_home(quakes, alerts, major_alerts):
@@ -144,9 +295,53 @@ def build_home(quakes, alerts, major_alerts):
         f'<div class="l">All active NWS alerts</div></div>'
         "</div>")
 
+    # Map: the last 7 days of significant quakes, largest first.
+    now_ms = NOW.timestamp() * 1000
+    last7 = sorted((q for q in page_q
+                    if q["lat"] is not None
+                    and now_ms - q["time_ms"] <= 7 * 86400_000),
+                   key=lambda q: -(q["mag"] or 0))[:400]
+    home_map = map_card(
+        "Earthquakes on the map — last 7 days",
+        [{"lat": q["lat"], "lon": q["lon"], "mag": q["mag"],
+          "place": q["place"] or "Unknown location",
+          "href": f"earthquakes/{q['id']}/index.html",
+          "when": fmt_dt(q["time_ms"])} for q in last7],
+        center=(22, 8), zoom=2, tall=True)
+
+    # Charts: significant quakes per day, and the M4.5+ magnitude split.
+    series = daily_series(page_q, 30)
+    total30 = sum(v for _, _, v in series)
+    peak = max(series, key=lambda s: s[2])
+    day_chart = (
+        '<div class="card"><h2>Significant earthquakes per day — last 30 days</h2>'
+        + bar_chart_svg(series,
+                        f"Bar chart of significant earthquakes per day for the "
+                        f"last 30 days. Busiest day {peak[1]} with {peak[2]}.")
+        + f'<p class="small">{total30:,} significant earthquakes in the last '
+          f'30 days (M4.5+ worldwide, M2.5+ in the US). Busiest day: '
+          f'{T.esc(peak[1])} with {peak[2]}. Counts are by UTC day; today '
+          f'is partial.</p></div>')
+    bands = [("4.5 – 4.9", 4.5, 5.0), ("5.0 – 5.9", 5.0, 6.0),
+             ("6.0 – 6.9", 6.0, 7.0), ("7.0 +", 7.0, 99.0)]
+    band_rows = []
+    for lab, lo, hi in bands:
+        n = sum(1 for q in quakes
+                if q["mag"] is not None and lo <= q["mag"] < hi
+                and now_ms - q["time_ms"] <= 30 * 86400_000)
+        band_rows.append((lab, n, _mag_color(lo)))
+    mag_chart = (
+        '<div class="card"><h2>Worldwide earthquakes by magnitude — last 30 days</h2>'
+        + hbar_chart_svg(band_rows,
+                         "Bar chart of worldwide earthquakes of magnitude 4.5 "
+                         "and above in the last 30 days, grouped by magnitude.")
+        + '<p class="small">All earthquakes of magnitude 4.5 and above '
+          'recorded worldwide in the last 30 days, as published by the USGS.</p></div>')
+
     body = f"""
 <h1>Earth events today — {fmt_day(TODAY)}</h1>
 {stats}
+{home_map}
 <div class="card"><h2>Latest significant earthquakes</h2>
 <p class="small">Earthquakes of magnitude 4.5+ worldwide and 2.5+ in the
 United States, newest first, as published by the USGS.</p>
@@ -156,6 +351,7 @@ United States, newest first, as published by the USGS.</p>
     if top_today:
         body += (f'<div class="card"><h2>Biggest earthquakes today</h2>'
                  f'{quake_rows(top_today, root)}</div>')
+    body += day_chart + mag_chart
     if major_alerts:
         lis = []
         for a in major_alerts[:10]:
@@ -172,7 +368,7 @@ United States, newest first, as published by the USGS.</p>
     emit("", "Earthquakes Today — live earthquakes, storms and alerts | QuakeWire",
          "Live earthquakes (USGS) and major US weather warnings (National Weather "
          "Service), updated automatically from the official feeds.", body, "home",
-         freq="hourly")
+         freq="hourly", head_extra=leaflet_head(root))
 
 
 def build_quake_page(q, quakes, root):
@@ -234,12 +430,27 @@ def build_quake_page(q, quakes, root):
         place_link = (f'<p>More: <a href="{root}regions/{geo.slugify(q["region"])}/index.html">'
                       f'earthquakes in {T.esc(q["region"])}</a></p>')
 
+    quake_map = ""
+    if q["lat"] is not None:
+        pts = [{"lat": q["lat"], "lon": q["lon"], "mag": q["mag"],
+                "place": q["place"] or "Unknown location", "href": None,
+                "when": fmt_dt(q["time_ms"])}]
+        for _, o in nearby[:8]:
+            pts.append({"lat": o["lat"], "lon": o["lon"], "mag": o["mag"],
+                        "place": o["place"] or "Unknown location",
+                        "href": (f"{root}earthquakes/{o['id']}/index.html"
+                                 if o["page"] else None),
+                        "when": fmt_dt(o["time_ms"])})
+        quake_map = map_card("Where it happened", pts,
+                             center=(q["lat"], q["lon"]), zoom=6)
+
     body = f"""
 <h1>{mag_chip(q)} Earthquake — {T.esc(q['place'] or 'Unknown location')}</h1>
 {T.notice_box()}
 <div class="card"><table>{rows}</table>
 <p class="small">Source: <a href="{T.esc(q['url'] or 'https://earthquake.usgs.gov')}">USGS event page</a>.
 Data © U.S. Geological Survey, reproduced as published.</p></div>
+{quake_map}
 <div class="card">{ctx or '<p>No other earthquakes within 500 km appear in our collected records.</p>'}{place_link}</div>
 """
     emit(f'earthquakes/{q["id"]}/',
@@ -248,7 +459,8 @@ Data © U.S. Geological Survey, reproduced as published.</p></div>
          f'on {fmt_dt(q["time_ms"])}. Facts, depth and nearby earthquakes from the USGS feed.',
          body, "quake_page",
          lastmod=dt(q["updated_ms"]).date().isoformat() if q["updated_ms"] else None,
-         freq="weekly")
+         freq="weekly",
+         head_extra=leaflet_head(root) if quake_map else "")
 
 
 def build_alert_page(a, root):
@@ -317,11 +529,33 @@ def build_place(kind, name, events, all_quakes):
     ev_sorted = sorted(events, key=lambda q: -q["time_ms"])
     page_ev = [q for q in ev_sorted if q["page"]]
     largest = max(events, key=lambda q: q["mag"] or 0, default=None)
+    map_pts = [{"lat": q["lat"], "lon": q["lon"], "mag": q["mag"],
+                "place": q["place"] or "Unknown location",
+                "href": f"{root}earthquakes/{q['id']}/index.html",
+                "when": fmt_dt(q["time_ms"])}
+               for q in page_ev[:60] if q["lat"] is not None]
+    place_map = (map_card(f"Recent earthquakes in {name} — map", map_pts)
+                 if len(map_pts) >= 2 else "")
+    series = daily_series(events, 30)
+    total30 = sum(v for _, _, v in series)
+    place_chart = ""
+    if total30 >= 10:
+        peak = max(series, key=lambda s: s[2])
+        place_chart = (
+            f'<div class="card"><h2>Earthquakes per day in {T.esc(name)} — last 30 days</h2>'
+            + bar_chart_svg(series,
+                            f"Bar chart of earthquakes per day in {name} for "
+                            f"the last 30 days. Busiest day {peak[1]} with {peak[2]}.")
+            + f'<p class="small">{total30:,} earthquakes in our records for '
+              f'{T.esc(name)} in the last 30 days. Busiest day: '
+              f'{T.esc(peak[1])} with {peak[2]}. Counts are by UTC day; '
+              f'today is partial.</p></div>')
     body = f"""
 <h1>Earthquakes in {T.esc(name)}</h1>
 <p class="small">Earthquakes recorded by the USGS in our collected records
 (M4.5+ worldwide, M2.5+ in the United States), newest first.</p>
 {counts_block(events)}
+{place_map}
 """
     if largest:
         lp = T.esc(largest["place"] or name)
@@ -330,12 +564,14 @@ def build_place(kind, name, events, all_quakes):
         body += (f'<div class="card"><h2>Largest in our records</h2>'
                  f'<p>{mag_chip(largest)} <strong>{lp}</strong> — '
                  f'{fmt_dt(largest["time_ms"])}</p></div>')
+    body += place_chart
     body += (f'<div class="card"><h2>Recent earthquakes</h2>'
              f'{quake_rows(page_ev, root, limit=25)}</div>')
     emit(f"{kind}/{slug}/", f"Earthquakes in {name} — recent activity and largest recorded",
          f"Recent earthquakes in {name} from USGS data: counts for the last 24 hours, "
          f"7 and 30 days, the largest in our records, and the latest events.",
-         body, f"{kind}_page")
+         body, f"{kind}_page",
+         head_extra=leaflet_head(root) if place_map else "")
 
 
 def build_places_index(states, regions):
@@ -454,6 +690,9 @@ def main():
     if os.path.exists(DIST):
         shutil.rmtree(DIST)
     os.makedirs(DIST)
+    assets_src = os.path.join(HERE, "assets")
+    if os.path.isdir(assets_src):
+        shutil.copytree(assets_src, os.path.join(DIST, "assets"))
 
     build_home(quakes, alerts, major_alerts)
     for q in quakes:

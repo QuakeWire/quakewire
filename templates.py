@@ -1,6 +1,8 @@
 """Shared HTML chrome: page shell, header, footer, and the standing
-safety notice. No JavaScript, no external assets — every page is fully
-self-contained so it renders identically on any static host.
+safety notice. Pages are self-contained static HTML; the only JavaScript
+is on pages with a map, which load the vendored Leaflet library (kept in
+the site's own assets/) and OpenStreetMap tiles. Charts are inline SVG
+drawn at build time — no JavaScript involved.
 """
 import html
 
@@ -47,6 +49,10 @@ padding:10px 16px;min-width:150px}
 ul.events{list-style:none;padding:0;margin:0}
 ul.events li{padding:7px 0;border-bottom:1px solid var(--line)}
 ul.events li:last-child{border-bottom:none}
+.map{height:360px;border:1px solid var(--line);border-radius:8px;background:#e8eef4}
+.map.tall{height:420px}
+svg.chart{width:100%;height:auto;display:block}
+svg.chart text{font-family:inherit}
 """
 
 
@@ -54,7 +60,7 @@ def esc(x):
     return html.escape("" if x is None else str(x), quote=True)
 
 
-def page(title, description, root, body, build_stamp):
+def page(title, description, root, body, build_stamp, head_extra=""):
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -64,6 +70,7 @@ def page(title, description, root, body, build_stamp):
 <title>{esc(title)}</title>
 <meta name="description" content="{esc(description)}">
 <style>{CSS}</style>
+{head_extra}
 </head>
 <body>
 <header class="site"><div class="wrap">
