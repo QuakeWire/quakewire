@@ -750,6 +750,16 @@ United States, newest first, as published by the USGS.</p>
         body += ('<div class="card"><h2>Major weather warnings in effect</h2>'
                  '<ul class="events">' + "\n".join(lis) + "</ul>"
                  f'<p><a href="{root}alerts/index.html">All major warnings →</a></p></div>')
+    body += ('<div class="card"><h2>From the archive — largest earthquakes '
+             'in history</h2><div class="feat">'
+             '<img src="assets/history/valdivia-1.jpg" alt="Collapsed '
+             'buildings in Valdivia, Chile, after the 1960 earthquake">'
+             '<p class="small">The magnitude 9.5 Valdivia earthquake of 1960 '
+             'is still the largest ever recorded. See the full list — the '
+             'biggest earthquakes since 1900, with archive photographs of '
+             'the famous ones.</p></div>'
+             '<p><a href="history/index.html">Largest earthquakes in '
+             'history →</a></p></div>')
     body += T.notice_box()
     emit("", "Earthquakes Today — live earthquakes, storms and alerts | QuakeWire",
          "Live earthquakes (USGS) and major US weather warnings (National Weather "
@@ -1282,6 +1292,97 @@ records, not of all earthquake history.</p>
          body, "search", freq="daily", head_extra=leaflet_head(root))
 
 
+def _hist_fig(p, root):
+    return (f'<figure class="histfig"><img src="{root}assets/history/'
+            f'{p["file"]}" alt="{T.esc(p["alt"])}" loading="lazy">'
+            f'<figcaption>{T.esc(p["caption"])} <span class="small">'
+            f'{T.esc(p["credit"])}</span></figcaption></figure>')
+
+
+def build_history():
+    """The /history/ section: a hub listing the largest earthquakes since
+    1900 (the USGS top 20, plus the 2025 Kamchatka M8.8) and one page per
+    earthquake, with public-domain archive photographs where they exist.
+    All content comes from history_data.py — USGS/NOAA figures only."""
+    import history_data as HD
+    root = "../../"
+    for h in HD.QUAKES:
+        pts = [{"lat": h["lat"], "lon": h["lon"], "mag": h["mag"],
+                "place": h["place_label"], "href": None,
+                "when": h["date_label"]}]
+        rows = "\n".join(
+            f'<tr><th scope="row">{T.esc(k)}</th><td>{T.esc(v)}</td></tr>'
+            for k, v in h["facts"])
+        paras = "\n".join(f"<p>{p}</p>" for p in h["paras"])
+        photos = "\n".join(_hist_fig(p, root) for p in h["photos"])
+        body = f"""
+<h1 class="ptitle">M{h["mag"]:.1f} — {T.esc(h["place_label"])}</h1>
+<p class="pdate">{T.esc(h["date_label"])} · {T.esc(h["aka"])}</p>
+{map_card("Epicenter", pts)}
+<div class="card"><table>{rows}</table></div>
+{paras}
+{photos}
+<p class="small">Sources: {T.esc(h["sources"])}</p>
+<p><a href="../index.html">← Largest earthquakes in history</a></p>
+{T.notice_box()}
+"""
+        emit(f'history/{h["slug"]}/',
+             f'M{h["mag"]:.1f} {h["event_name"]} ({h["date_iso"][:4]}) | '
+             f'QuakeWire',
+             h["desc"], body, "history_page", lastmod=h["date_iso"],
+             freq="yearly", head_extra=leaflet_head(root))
+    # --- hub ---
+    rows = []
+    for h in HD.QUAKES:
+        if h.get("rank") is None and h["slug"] != "kamchatka-russia-2025":
+            continue
+        rank = h["rank"] if h.get("rank") else "—"
+        rows.append(
+            f'<tr><td>{rank}</td><td>{mag_chip(h)}</td>'
+            f'<td><a href="{h["slug"]}/index.html">'
+            f'{T.esc(h["place_label"])}</a></td>'
+            f'<td>{T.esc(h["date_label"])}</td></tr>')
+    feats = []
+    for h in HD.QUAKES:
+        if not h.get("featured"):
+            continue
+        img = (f'<img src="../assets/history/{h["photos"][0]["file"]}" '
+               f'alt="{T.esc(h["photos"][0]["alt"])}">') if h["photos"] else ""
+        feats.append(
+            f'<div class="card"><div class="feat">{img}<div>'
+            f'<h3><a href="{h["slug"]}/index.html">M{h["mag"]:.1f} — '
+            f'{T.esc(h["place_label"])} ({h["date_iso"][:4]})</a></h3>'
+            f'<p class="small">{T.esc(h["feat_text"])}</p></div></div></div>')
+    rows_html = "\n".join(rows)
+    feats_html = "\n".join(feats)
+    hub = f"""
+<h1 class="ptitle">Largest Earthquakes in History</h1>
+<p class="pdate">The biggest earthquakes ever measured — and the famous ones, told with the photographs taken at the time</p>
+<div class="card">
+<p>Every earthquake in this list comes from the US Geological Survey's
+catalog of the largest earthquakes since 1900. The featured stories use
+photographs from US government archives — all public domain, each one
+credited where it appears.</p>
+<table>
+<tr><th>#</th><th>Mag</th><th>Earthquake</th><th>Date</th></tr>
+{rows_html}
+</table>
+<p class="small">The July 29, 2025 Kamchatka earthquake, also magnitude 8.8,
+ties for sixth place in the USGS catalog; it is shown as “—” above and has
+its own page. Source: USGS, “20 Largest Earthquakes in the World Since
+1900,” and the USGS earthquake catalog (ComCat).</p>
+</div>
+<h2>Featured stories</h2>
+{feats_html}
+"""
+    emit("history/", "Largest Earthquakes in History | QuakeWire",
+         "The largest earthquakes ever recorded — the USGS top 20 since "
+         "1900, with archive photographs and the stories of the famous "
+         "ones: Valdivia 1960, Alaska 1964, Sumatra 2004, Tohoku 2011 and "
+         "San Francisco 1906.",
+         hub, "history_hub", freq="monthly")
+
+
 def build_about():
     body = """
 <h1 class="ptitle">About QuakeWire</h1>
@@ -1384,6 +1485,7 @@ def main():
         sorted(region_list, key=lambda x: -x[1]))
 
     build_daily(quakes)
+    build_history()
     build_about()
     build_search_and_data(quakes, sorted(by_state.keys()),
                           [n for n, _ in region_list])

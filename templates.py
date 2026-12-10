@@ -32,6 +32,12 @@ h1{font-size:24px;margin:8px 0 12px}h2{font-size:18px;margin:24px 0 8px}
 .ptitle{text-align:center}
 .pdate{text-align:center;font-size:16px;color:var(--mut);margin:-4px 0 10px}
 .stormh.c{justify-content:center}
+.histfig{margin:14px 0}
+.histfig img{width:100%;height:auto;border-radius:8px;display:block}
+.histfig figcaption{font-size:13px;color:var(--mut);margin-top:6px;line-height:1.45}
+.feat{display:flex;gap:12px;align-items:flex-start}
+.feat img{width:150px;height:110px;object-fit:cover;border-radius:8px;flex:none}
+.feat p{margin:0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;
 padding:14px 16px;margin:12px 0}
 .notice{background:#fff4e0;border:1px solid #e0b34e;border-radius:8px;
