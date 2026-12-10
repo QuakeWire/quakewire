@@ -1078,7 +1078,7 @@ records, not of all earthquake history.</p>
 <label class="wlab">Last <select id="sdays"><option>30</option><option>90</option><option>180</option><option selected>365</option></select> days</label>
 </div>
 <p class="small" id="sstatus">Type a place to begin.</p>
-<div id="smapwrap" style="display:none"><div class="mapwrap">__VSCALE__<div id="smap" class="map tall"></div></div>
+<div id="smapwrap"><div class="mapwrap">__VSCALE__<div id="smap" class="map tall"></div></div>
 <p class="small">Circles are sized and coloured by magnitude. Map © OpenStreetMap contributors; earthquake data: USGS.</p></div>
 <div id="sresults"></div>
 </div>
@@ -1109,16 +1109,22 @@ records, not of all earthquake history.</p>
     }
     return cache[key];
   }
+  function initMap() {
+    if (!window.L || map) { return; }
+    map = L.map("smap", {scrollWheelZoom: false}).setView([30, 10], 2);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      {maxZoom: 12, attribution: "&copy; OpenStreetMap contributors"})
+      .addTo(map);
+    map.on("focus", function() { map.scrollWheelZoom.enable(); });
+    map.on("blur", function() { map.scrollWheelZoom.disable(); });
+    layer = L.layerGroup().addTo(map);
+    window.addEventListener("resize", function() {
+      if (map) { map.invalidateSize(); }
+    });
+  }
   function drawMap(lat, lon, radius, label, hits) {
-    if (!map) {
-      map = L.map("smap", {scrollWheelZoom: false});
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-        {maxZoom: 12, attribution: "&copy; OpenStreetMap contributors"})
-        .addTo(map);
-      map.on("focus", function() { map.scrollWheelZoom.enable(); });
-      map.on("blur", function() { map.scrollWheelZoom.disable(); });
-      layer = L.layerGroup().addTo(map);
-    }
+    initMap();
+    if (!map) { return; }
     map.invalidateSize();
     layer.clearLayers();
     var circle = L.circle([lat, lon], {radius: radius * 1609.34,
@@ -1179,12 +1185,7 @@ records, not of all earthquake history.</p>
       }
       $("sresults").innerHTML = html;
       if (window.L) {
-        $("smapwrap").style.display = "";
-        requestAnimationFrame(function() {
-          setTimeout(function() {
-            drawMap(lat, lon, radius, label, hits);
-          }, 120);
-        });
+        drawMap(lat, lon, radius, label, hits);
       }
     });
   }
@@ -1264,6 +1265,7 @@ records, not of all earthquake history.</p>
     $("sq").value = params.get("q");
     geocode(params.get("q"));
   }
+  initMap();
 })();
 </script>
 """
