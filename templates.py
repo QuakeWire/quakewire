@@ -214,7 +214,7 @@ def page(title, description, root, body, build_stamp, head_extra=""):
 <div><a href="{root}alerts/index.html">Weather Alerts</a>
 <a href="{root}places/index.html">Places</a>
 <a href="{root}about/index.html">About &amp; Sources</a></div>
-<div><a href="{root}history/index.html">History</a></div>
+<div style="white-space:nowrap"><a href="{root}history/index.html">The Largest Earthquakes - A Photographic History</a></div>
 </nav>
 </div></header>
 <main>
