@@ -29,6 +29,9 @@ main{padding:16px}
 footer.site{border-top:1px solid var(--line);margin-top:32px;padding:16px;
 font-size:13px;color:var(--mut);background:#fff}
 h1{font-size:24px;margin:8px 0 12px}h2{font-size:18px;margin:24px 0 8px}
+.ptitle{text-align:center}
+.pdate{text-align:center;font-size:16px;color:var(--mut);margin:-4px 0 10px}
+.stormh.c{justify-content:center}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;
 padding:14px 16px;margin:12px 0}
 .notice{background:#fff4e0;border:1px solid #e0b34e;border-radius:8px;

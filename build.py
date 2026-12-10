@@ -714,7 +714,8 @@ def build_home(quakes, alerts, major_alerts):
           'recorded worldwide in the last 30 days, as published by the USGS.</p></div>')
 
     body = f"""
-<h1>Earth events today — {fmt_day(TODAY)}</h1>
+<h1 class="ptitle">Alerts Today</h1>
+<p class="pdate">{fmt_day(TODAY)}</p>
 {stats}
 {watch_card()}
 {home_map}
@@ -902,7 +903,7 @@ def build_alerts_index(alerts, major):
             f'<span class="small">Expires {T.esc((a["expires"] or "")[:16].replace("T", " "))} · '
             f'{T.esc(a["senderName"] or "")}</span></li>')
     body = f"""
-<h1 class="stormh">{T.BOLT}<span>Major US weather <span class="dim">warnings</span></span></h1>
+<h1 class="stormh c">{T.BOLT}<span>Major US Weather <span class="dim">Warnings</span></span></h1>
 <p>The National Weather Service currently lists <strong>{len(alerts)}</strong>
 active alerts of all kinds. <strong>{len(major)}</strong> are major warnings
 (severity Severe or Extreme) and have their own pages below. This list is
@@ -982,7 +983,7 @@ def build_places_index(states, regions):
                f'<span class="small">— {c} in our records</span></li>' for n, c in pairs]
         return '<ul class="events">' + "\n".join(lis) + "</ul>"
     body = f"""
-<h1>Places</h1>
+<h1 class="ptitle">Places</h1>
 <div class="card"><h2>US states &amp; territories</h2>{lst(states, 'states')}</div>
 <div class="card"><h2>Countries &amp; regions</h2>{lst(regions, 'regions')}</div>
 """
@@ -1000,10 +1001,15 @@ def build_daily(quakes):
         ev = sorted(by_day[day], key=lambda q: -q["time_ms"])
         biggest = max(ev, key=lambda q: q["mag"])
         is_today = day == TODAY
-        title = (f"Earthquakes today — {fmt_day(day)}" if is_today
+        title = (f"Earthquakes Today — {fmt_day(day)}" if is_today
                  else f"Earthquakes on {fmt_day(day)}")
+        if is_today:
+            h1_html = ('<h1 class="ptitle">Earthquakes Today</h1>\n'
+                       f'<p class="pdate">{fmt_day(day)}</p>')
+        else:
+            h1_html = f'<h1>{T.esc(title)}</h1>'
         body = f"""
-<h1>{T.esc(title)}</h1>
+{h1_html}
 <p><strong>{len(ev)}</strong> significant earthquakes were recorded by the
 USGS on this date (UTC). The largest was <strong>M{mag_str(biggest)}</strong>
 near {T.esc(biggest['place'] or 'an unreported location')}.</p>
@@ -1060,7 +1066,7 @@ def build_search_and_data(quakes, state_names, region_names):
     places_html = " · ".join(links)
 
     body = """
-<h1>Earthquake search</h1>
+<h1 class="ptitle">Earthquake Search</h1>
 <p>Find the significant earthquakes in our records around any place —
 nearest first, with distances. Our records hold about a year of
 earthquakes: magnitude 4.5 and above worldwide, and 2.5 and above in the
@@ -1278,7 +1284,7 @@ records, not of all earthquake history.</p>
 
 def build_about():
     body = """
-<h1>About QuakeWire</h1>
+<h1 class="ptitle">About QuakeWire</h1>
 <div class="card">
 <p>QuakeWire is an automated information site. It republishes
 public data from United States government agencies — principally the
