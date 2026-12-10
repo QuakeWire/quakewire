@@ -22,9 +22,9 @@ header.site .wrap,main,footer.site .wrap{max-width:960px;margin:0 auto}
 header.site a{color:#fff}
 .brand{font-size:22px;font-weight:700;text-align:center}
 .tag{color:#bcd2ea;font-size:13px;text-align:center;overflow-wrap:normal;
-word-break:normal;hyphens:none}
-nav.main{margin-top:8px;font-size:14px}
-nav.main a{margin-right:16px;color:#dcebfb}
+word-break:normal;hyphens:none;white-space:nowrap}
+nav.main{margin-top:8px;font-size:14px;text-align:center}
+nav.main a{margin:0 8px;color:#dcebfb}
 main{padding:16px}
 footer.site{border-top:1px solid var(--line);margin-top:32px;padding:16px;
 font-size:13px;color:var(--mut);background:#fff}
@@ -110,14 +110,14 @@ def page(title, description, root, body, build_stamp, head_extra=""):
 <body>
 <header class="site"><div class="wrap">
 <div class="brand"><a href="{root}index.html">QuakeWire</a></div>
-<div class="tag">Earthquake, Fire and Flood<br>Weather alerts — from the official feeds, minutes after they happen.</div>
+<div class="tag">Earthquakes and Severe Weather Alerts<br>From official feeds, minutes after they happen</div>
 <nav class="main">
-<a href="{root}index.html">Home</a>
-<a href="{root}earthquakes/today/index.html">Earthquakes today</a>
-<a href="{root}search/index.html">Search</a>
-<a href="{root}alerts/index.html">Weather alerts</a>
+<div><a href="{root}index.html">Home</a>
+<a href="{root}earthquakes/today/index.html">Earthquakes Today</a>
+<a href="{root}search/index.html">Search</a></div>
+<div><a href="{root}alerts/index.html">Weather Alerts</a>
 <a href="{root}places/index.html">Places</a>
-<a href="{root}about/index.html">About &amp; sources</a>
+<a href="{root}about/index.html">About &amp; Sources</a></div>
 </nav>
 </div></header>
 <main>
