@@ -1,8 +1,9 @@
 """Shared HTML chrome: page shell, header, footer, and the standing
-safety notice. Pages are self-contained static HTML; the only JavaScript
-is on pages with a map, which load the vendored Leaflet library (kept in
-the site's own assets/) and OpenStreetMap tiles. Charts are inline SVG
-drawn at build time — no JavaScript involved.
+safety notice. Pages are self-contained static HTML; JavaScript is
+limited to the vendored Leaflet maps (kept in the site's own assets/,
+with OpenStreetMap tiles) and the PWA service-worker registration in
+the page shell. Charts are inline SVG drawn at build time — no
+JavaScript involved.
 """
 import html
 
@@ -198,6 +199,9 @@ def page(title, description, root, body, build_stamp, head_extra=""):
 <meta charset="utf-8">
 <meta name="google-site-verification" content="xTULcnlPqGo3xHbw3g9k3xdakJszCUafPNbWkm2Rk4k">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="{root}manifest.webmanifest">
+<meta name="theme-color" content="#10243e">
+<link rel="apple-touch-icon" href="{root}assets/icons/apple-touch-icon.png">
 <title>{esc(title)}</title>
 <meta name="description" content="{esc(description)}">
 <style>{CSS}</style>
@@ -229,6 +233,13 @@ exactly as the agencies published them; if a feed did not publish a
 number, this site does not invent one.</p>
 <p class="small">Page generated {esc(build_stamp)} UTC. Data refreshes automatically.</p>
 </div></footer>
+<script>
+if ("serviceWorker" in navigator) {{
+  window.addEventListener("load", function () {{
+    navigator.serviceWorker.register("{root}sw.js").catch(function () {{}});
+  }});
+}}
+</script>
 </body>
 </html>
 """
