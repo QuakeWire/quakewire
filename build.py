@@ -1608,6 +1608,8 @@ def main():
           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
           + "\n".join(items) + "\n</urlset>\n")
     write("robots.txt", f"User-agent: *\nAllow: /\n\nSitemap: {base_url}/sitemap.xml\n")
+    # CNAME: GitHub Pages custom domain = host of base_url
+    write("CNAME", base_url.split("://", 1)[-1].split("/")[0] + "\n")
 
     # PWA: manifest + service worker at the site root
     build_pwa(cfg)
