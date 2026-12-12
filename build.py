@@ -10,6 +10,7 @@ Page types (Phase 1):
   * Region place pages          /regions/<slug>/
   * Places index                /places/
   * About & sources             /about/
+  * Articles (editorial)        /articles/ and /articles/<slug>/
   * sitemap.xml, robots.txt, 404.html
 
 Every figure on every page comes from the stored feed data. Fields a feed
@@ -31,6 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STORE_PATH = os.path.join(HERE, "data", "store.json")
 CONFIG_PATH = os.path.join(HERE, "config.json")
 DIST = os.path.join(HERE, "dist")
+ARTICLES_DIR = os.path.join(HERE, "articles")
 
 NOW = datetime.now(timezone.utc)
 STAMP = NOW.strftime("%Y-%m-%d %H:%M")
@@ -750,7 +752,7 @@ ALERT_SEARCH_JS = """<script>
 })();
 </script>"""
 
-def build_home(quakes, alerts, major_alerts):
+def build_home(quakes, alerts, major_alerts, articles=()):
     root = ""
     page_q = [q for q in quakes if q["page"]]
     today_q = [q for q in page_q if dt(q["time_ms"]).date() == TODAY]
@@ -861,6 +863,16 @@ United States, newest first, as published by the USGS.</p>
              'the famous ones.</p></div>'
              '<p><a href="history/index.html">Largest earthquakes in '
              'history →</a></p></div>')
+    if articles:
+        lis = "".join(
+            f'<li><strong><a href="articles/{a["slug"]}/index.html">'
+            f'{T.esc(a["title"])}</a></strong><br>'
+            f'<span class="small">{article_date_label(a["date"])} — '
+            f'{T.esc(a["excerpt"])}</span></li>'
+            for a in articles[:3])
+        body += ('<div class="card"><h2>Latest articles</h2>'
+                 '<ul class="events">' + lis + '</ul>'
+                 '<p><a href="articles/index.html">All articles →</a></p></div>')
     body += T.notice_box()
     emit("", "Earthquakes Today — live earthquakes, storms and alerts | QuakeWire",
          "Live earthquakes (USGS) and major US weather warnings (National Weather "
@@ -1526,6 +1538,88 @@ emergency, call 911.</p>
          body, "about", freq="monthly")
 
 
+# ---------- articles (editorial) ----------
+
+def load_articles():
+    """Read the editorial articles from articles/*.json, newest first.
+
+    One JSON file per article: {slug, title, date (YYYY-MM-DD), excerpt,
+    sources: [URLs], body_html}. Files that cannot be read or are missing
+    a required field are skipped with a warning — a broken article file
+    must never take down the data pages, which are the site's core."""
+    out = []
+    if not os.path.isdir(ARTICLES_DIR):
+        return out
+    for name in sorted(os.listdir(ARTICLES_DIR)):
+        if not name.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(ARTICLES_DIR, name),
+                      encoding="utf-8") as fh:
+                a = json.load(fh)
+            for field in ("slug", "title", "date", "excerpt", "body_html"):
+                if not a.get(field):
+                    raise ValueError(f"missing field {field!r}")
+            datetime.strptime(a["date"], "%Y-%m-%d")
+            a.setdefault("sources", [])
+            out.append(a)
+        except Exception as exc:  # noqa: BLE001 - keep the build alive
+            print(f"WARNING: skipping article file {name}: {exc}")
+    out.sort(key=lambda a: (a["date"], a["slug"]), reverse=True)
+    return out
+
+
+def article_date_label(iso):
+    return datetime.strptime(iso, "%Y-%m-%d").strftime("%B %-d, %Y")
+
+
+def build_articles(articles):
+    """The /articles/ index (newest first) and one page per article."""
+    lis = []
+    for a in articles:
+        lis.append(
+            f'<li><strong><a href="{a["slug"]}/index.html">'
+            f'{T.esc(a["title"])}</a></strong><br>'
+            f'<span class="small">{article_date_label(a["date"])}</span>'
+            f'<br>{T.esc(a["excerpt"])}</li>')
+    listing = ('<ul class="events">' + "\n".join(lis) + "</ul>") if lis else \
+        "<p>No articles yet — the first ones are on their way.</p>"
+    index_body = f"""
+<h1 class="ptitle">Articles</h1>
+<p>Guides and explainers from QuakeWire: how earthquakes and severe
+weather work, and what the official agencies say to do when they happen.
+Every article is written from the official sources listed at its foot —
+the same agencies whose data fills the rest of this site.</p>
+{T.notice_box()}
+<div class="card">{listing}</div>
+"""
+    emit("articles/", "Articles — earthquake and weather guides | QuakeWire",
+         "QuakeWire articles: earthquake and severe-weather science "
+         "explainers and preparedness guides based on USGS, NOAA and "
+         "Ready.gov guidance.",
+         index_body, "articles_index", freq="weekly")
+
+    for a in articles:
+        sources = ""
+        if a["sources"]:
+            items = "".join(
+                f'<li><a href="{T.esc(u)}">{T.esc(u)}</a></li>'
+                for u in a["sources"])
+            sources = (f'<div class="card"><h2>Sources</h2>'
+                       f'<ul class="events">{items}</ul></div>')
+        body = f"""
+<h1 class="ptitle">{T.esc(a['title'])}</h1>
+<p class="pdate">{article_date_label(a['date'])}</p>
+{T.notice_box()}
+{a['body_html']}
+{sources}
+<p><a href="../index.html">← All articles</a></p>
+"""
+        emit(f'articles/{a["slug"]}/', f'{a["title"]} | QuakeWire',
+             a["excerpt"], body, "article_page", lastmod=a["date"],
+             freq="monthly")
+
+
 # ---------- main ----------
 
 def main():
@@ -1558,7 +1652,8 @@ def main():
     if os.path.isdir(assets_src):
         shutil.copytree(assets_src, os.path.join(DIST, "assets"))
 
-    build_home(quakes, alerts, major_alerts)
+    articles = load_articles()
+    build_home(quakes, alerts, major_alerts, articles)
     for q in quakes:
         if q["page"]:
             build_quake_page(q, quakes, "../../")
@@ -1588,6 +1683,7 @@ def main():
     build_daily(quakes)
     build_history()
     build_about()
+    build_articles(articles)
     build_search_and_data(quakes, sorted(by_state.keys()),
                           [n for n, _ in region_list])
 
