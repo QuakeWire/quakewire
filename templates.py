@@ -7,6 +7,28 @@ JavaScript involved.
 """
 import html
 
+# Google Analytics 4 measurement ID. build.py sets this from the
+# "ga_id" value in config.json at startup; empty means no tracking
+# snippet is emitted on any page.
+GA_ID = ""
+
+
+def ga_snippet():
+    if not GA_ID:
+        return ""
+    return f"""
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id={GA_ID}"></script>
+<script>window.dataLayer = window.dataLayer || []; function gtag(){{dataLayer.push(arguments);}} gtag('js', new Date()); gtag('config', '{GA_ID}');</script>"""
+
+
+def ga_note():
+    if not GA_ID:
+        return ""
+    return ('<p class="small">This site uses Google Analytics, which '
+            'sets cookies, to measure traffic in aggregate.</p>\n')
+
+
 NOTICE = ("Not a warning system. This site republishes data from official "
           "sources for information only. For official alerts, check the "
           "USGS and the National Weather Service. In an emergency, call 911.")
@@ -205,6 +227,7 @@ def page(title, description, root, body, build_stamp, head_extra=""):
 <title>{esc(title)}</title>
 <meta name="description" content="{esc(description)}">
 <style>{CSS}</style>
+{ga_snippet()}
 {head_extra}
 </head>
 <body>
@@ -232,7 +255,7 @@ def page(title, description, root, body, build_stamp, head_extra=""):
 This site is not affiliated with USGS or NOAA. Figures are reproduced
 exactly as the agencies published them; if a feed did not publish a
 number, this site does not invent one.</p>
-<p class="small">Page generated {esc(build_stamp)} UTC. Data refreshes automatically.</p>
+{ga_note()}<p class="small">Page generated {esc(build_stamp)} UTC. Data refreshes automatically.</p>
 </div></footer>
 <script>
 if ("serviceWorker" in navigator) {{

@@ -1530,6 +1530,11 @@ is not affiliated with USGS or NOAA. For official, life-safety
 information use <a href="https://earthquake.usgs.gov">USGS</a> and
 <a href="https://www.weather.gov">weather.gov</a> directly. In an
 emergency, call 911.</p>
+<h2>Privacy</h2>
+<p>This site uses Google Analytics to measure traffic in aggregate.
+Google Analytics sets cookies in your browser to count visits and see
+which pages are read. It does not identify individual visitors to us,
+and this site collects no names, accounts or contact details.</p>
 </div>
 """
     emit("about/", "About QuakeWire — data sources and method",
@@ -1625,6 +1630,7 @@ the same agencies whose data fills the rest of this site.</p>
 def main():
     with open(CONFIG_PATH, encoding="utf-8") as fh:
         cfg = json.load(fh)
+    T.GA_ID = cfg.get("ga_id", "") or ""
     base_url = cfg.get("base_url", "https://earth-events-today.pages.dev").rstrip("/")
     with open(STORE_PATH, encoding="utf-8") as fh:
         store = json.load(fh)
