@@ -1736,15 +1736,57 @@ def main():
                              "expires.</p>", STAMP))
     counts["not_found"] = 1
 
-    # sitemap.xml + robots.txt
-    items = []
-    for path, lastmod, freq in sitemap:
-        loc = f"{base_url}/{path}" if path else f"{base_url}/"
-        items.append(f"<url><loc>{loc}</loc><lastmod>{lastmod}</lastmod>"
-                     f"<changefreq>{freq}</changefreq></url>")
+    # Section sitemaps under a sitemap index at sitemap.xml, so Search
+    # Console reports indexing per section (core / regions / earthquakes)
+    # instead of one blended number. No page URLs change.
+    def urlset(entries):
+        items = []
+        for path, lastmod, freq in entries:
+            loc = f"{base_url}/{path}" if path else f"{base_url}/"
+            items.append(f"<url><loc>{loc}</loc><lastmod>{lastmod}</lastmod>"
+                         f"<changefreq>{freq}</changefreq></url>")
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                + "\n".join(items) + "\n</urlset>\n")
+
+    def sitemap_section(path):
+        seg = path.split("/", 1)[0]
+        if seg == "earthquakes":
+            return "earthquakes"
+        if seg in ("regions", "states", "alerts", "places"):
+            return "regions"
+        return "core"  # home, history/, articles/, about/, search/, ...
+
+    # dedupe by path (first occurrence wins) so each URL appears
+    # exactly once across the section files
+    seen = set()
+    sections = {}
+    for entry in sitemap:
+        if entry[0] in seen:
+            continue
+        seen.add(entry[0])
+        sections.setdefault(sitemap_section(entry[0]), []).append(entry)
+    index_items = []
+    n_maps = 0
+    for name in ("core", "regions", "earthquakes"):
+        entries = sections.get(name, [])
+        if not entries:
+            continue
+        # split a section if it ever passes the 50,000-URL protocol limit
+        chunks = [entries[i:i + 50000]
+                  for i in range(0, len(entries), 50000)]
+        for j, chunk in enumerate(chunks, 1):
+            fname = (f"sitemap-{name}.xml" if len(chunks) == 1
+                     else f"sitemap-{name}-{j}.xml")
+            write(fname, urlset(chunk))
+            index_items.append(f"<sitemap><loc>{base_url}/{fname}</loc>"
+                               f"<lastmod>{TODAY.isoformat()}</lastmod>"
+                               "</sitemap>")
+            n_maps += 1
+        print(f"  sitemap section {name}: {len(entries)} URLs")
     write("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n'
-          '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-          + "\n".join(items) + "\n</urlset>\n")
+          '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+          + "\n".join(index_items) + "\n</sitemapindex>\n")
     write("robots.txt", f"User-agent: *\nAllow: /\n\nSitemap: {base_url}/sitemap.xml\n")
     # CNAME: GitHub Pages custom domain = host of base_url
     write("CNAME", base_url.split("://", 1)[-1].split("/")[0] + "\n")
@@ -1753,7 +1795,7 @@ def main():
     build_pwa(cfg)
     counts["pwa"] = 2
 
-    total = sum(counts.values()) + 2  # + sitemap + robots
+    total = sum(counts.values()) + 2 + n_maps  # + sitemap index + robots + section sitemaps
     print("Build complete:", dict(counts), "| total files in sitemap:", len(sitemap),
           "| pages+files:", total)
 
