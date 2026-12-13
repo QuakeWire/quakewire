@@ -1549,7 +1549,8 @@ def load_articles():
     """Read the editorial articles from articles/*.json, newest first.
 
     One JSON file per article: {slug, title, date (YYYY-MM-DD), excerpt,
-    sources: [URLs], body_html}. Files that cannot be read or are missing
+    sources: [URLs], body_html}, plus an optional category (currently
+    only "DIY Projects"). Files that cannot be read or are missing
     a required field are skipped with a warning — a broken article file
     must never take down the data pages, which are the site's core."""
     out = []
@@ -1567,6 +1568,9 @@ def load_articles():
                     raise ValueError(f"missing field {field!r}")
             datetime.strptime(a["date"], "%Y-%m-%d")
             a.setdefault("sources", [])
+            cat = a.get("category")
+            a["category"] = cat.strip() if isinstance(cat, str) \
+                and cat.strip() else None
             out.append(a)
         except Exception as exc:  # noqa: BLE001 - keep the build alive
             print(f"WARNING: skipping article file {name}: {exc}")
@@ -1578,15 +1582,22 @@ def article_date_label(iso):
     return datetime.strptime(iso, "%Y-%m-%d").strftime("%B %-d, %Y")
 
 
-def build_articles(articles):
-    """The /articles/ index (newest first) and one page per article."""
-    lis = []
+def _article_items(articles, prefix=""):
+    """The <li> rows for an article listing; prefix for deeper pages."""
+    items = []
     for a in articles:
-        lis.append(
-            f'<li><strong><a href="{a["slug"]}/index.html">'
+        items.append(
+            f'<li><strong><a href="{prefix}{a["slug"]}/index.html">'
             f'{T.esc(a["title"])}</a></strong><br>'
             f'<span class="small">{article_date_label(a["date"])}</span>'
             f'<br>{T.esc(a["excerpt"])}</li>')
+    return items
+
+
+def build_articles(articles):
+    """The /articles/ index (newest first), the DIY Projects section
+    page, and one page per article."""
+    lis = _article_items(articles)
     listing = ('<ul class="events">' + "\n".join(lis) + "</ul>") if lis else \
         "<p>No articles yet — the first ones are on their way.</p>"
     index_body = f"""
@@ -1596,6 +1607,9 @@ weather work, and what the official agencies say to do when they happen.
 Every article is written from the official sources listed at its foot —
 the same agencies whose data fills the rest of this site.</p>
 {T.notice_box()}
+<div class="card"><h2>DIY Projects</h2>
+<p><a href="diy-projects/index.html">DIY Projects — build your own
+seismometer and weather instruments →</a></p></div>
 <div class="card">{listing}</div>
 """
     emit("articles/", "Articles — earthquake and weather guides | QuakeWire",
@@ -1603,6 +1617,28 @@ the same agencies whose data fills the rest of this site.</p>
          "explainers and preparedness guides based on USGS, NOAA and "
          "Ready.gov guidance.",
          index_body, "articles_index", freq="weekly")
+
+    diy = [a for a in articles if a.get("category") == "DIY Projects"]
+    diy_lis = _article_items(diy, prefix="../")
+    diy_listing = ('<ul class="events">' + "\n".join(diy_lis) + "</ul>") \
+        if diy_lis else "<p>First project coming soon.</p>"
+    diy_body = f"""
+<h1 class="ptitle">DIY Projects</h1>
+<p>DIY Projects is QuakeWire's hands-on series: projects for building
+your own earthquake and weather instruments, from a simple seismometer
+to a home weather station. Every project is based on official and
+educational sources, listed at the foot of each project page.</p>
+{T.notice_box()}
+<div class="card">{diy_listing}</div>
+<p><a href="../index.html">← All articles</a></p>
+"""
+    emit("articles/diy-projects/",
+         "DIY Projects — build your own seismometer and weather "
+         "instruments | QuakeWire",
+         "QuakeWire DIY Projects: hands-on guides to building your own "
+         "seismometer and weather instruments, based on official and "
+         "educational sources.",
+         diy_body, "articles_diy", freq="weekly")
 
     for a in articles:
         sources = ""
