@@ -880,7 +880,11 @@ United States, newest first, as published by the USGS.</p>
          freq="hourly", head_extra=leaflet_head(root))
 
 
-def build_quake_page(q, quakes, root):
+def build_quake_page(q, quakes, details, root):
+    # Cached USGS detail products (ShakeMap / PAGER / DYFI), collected by
+    # collect.py for significant events only. Every field is optional:
+    # an event without a product simply omits the line.
+    det = details.get(q["id"]) or {}
     facts = [("Magnitude", f'{mag_str(q)} ({T.esc(q["magType"] or "reported")})'),
              ("Location (as reported by USGS)", T.esc(q["place"] or "—")),
              ("Time", fmt_dt(q["time_ms"])),
@@ -892,17 +896,60 @@ def build_quake_page(q, quakes, root):
         facts.append(("USGS review status", T.esc(q["status"])))
     if q["tsunami"] is not None:
         facts.append(("Tsunami flag in USGS feed", "Yes" if q["tsunami"] == 1 else "No"))
-    if q["felt"] is not None:
-        facts.append(("Felt reports received by USGS", f'{q["felt"]:,}'))
+    felt_n = q["felt"] if q["felt"] is not None else det.get("dyfi_responses")
+    if felt_n is not None:
+        facts.append(("Felt reports received by USGS", f'{felt_n:,}'))
+    if det.get("dyfi_max_cdi") is not None:
+        facts.append(("Highest felt intensity reported (USGS DYFI)",
+                      f'{det["dyfi_max_cdi"]:.1f} (CDI)'))
     if q["sig"] is not None:
         facts.append(("USGS significance score", str(q["sig"])))
-    if q["alert"]:
-        facts.append(("USGS PAGER alert level", T.esc(q["alert"])))
+    pager = det.get("pager_alert") or q["alert"]
+    if pager:
+        facts.append(("USGS PAGER alert level", T.esc(pager)))
+    if det.get("shakemap_mmi") is not None:
+        facts.append(("ShakeMap maximum intensity",
+                      f'MMI {det["shakemap_mmi"]:.1f}'))
     facts.append(("Data last updated by USGS", fmt_dt(q["updated_ms"])))
     rows = "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in facts)
 
-    # Context layer: nearby events from the collected data only.
+    # DYFI felt-by-place mini-table: the places with the most reports,
+    # exactly as the USGS DYFI by-place file published them.
+    dyfi_html = ""
+    dyfi_places = det.get("dyfi_places") or []
+    if dyfi_places:
+        prows = []
+        for p in dyfi_places:
+            loc = T.esc(p["place"])
+            if p.get("zip"):
+                loc += f' <span class="small">({T.esc(p["zip"])})</span>'
+            cdi = f'{p["cdi"]:.1f}' if p.get("cdi") is not None else "—"
+            dist = (f'{p["dist_km"]:,.0f} km'
+                    if p.get("dist_km") is not None else "—")
+            prows.append(f'<tr><td>{loc}</td><td>{p["nresp"]:,}</td>'
+                         f'<td>{cdi}</td><td>{dist}</td></tr>')
+        total = det.get("dyfi_places_total")
+        note = ""
+        if total:
+            note = (f'<p class="small">Felt reports came from {total:,} '
+                    f'places in total; the table shows the '
+                    f'{len(dyfi_places)} with the most reports. Intensity '
+                    f'is the Community Determined Intensity (CDI) the USGS '
+                    f'computed for that place, and distance is the '
+                    f'hypocentral distance the USGS published for it.</p>')
+        dyfi_html = ('<div class="card"><h2>Where it was felt — most '
+                     'reports by place (USGS “Did You Feel It?”)</h2>'
+                     '<table class="list"><tr><th>Place</th>'
+                     '<th>Felt reports</th><th>Intensity (CDI)</th>'
+                     '<th>Distance</th></tr>'
+                     + "".join(prows) + "</table>" + note + "</div>")
+
+    # Context layer: nearby events from the collected data only. The
+    # aftershock count rides the same pass: stored events smaller than
+    # this one, within 100 km, after it and inside 30 days.
     nearby, within150 = [], []
+    aft_count = 0
+    aft_possible = q["lat"] is not None and q["mag"] is not None
     if q["lat"] is not None:
         for o in quakes:
             if o["id"] == q["id"] or o["lat"] is None:
@@ -919,8 +966,35 @@ def build_quake_page(q, quakes, root):
                 nearby.append((d, o))
             if d <= 150:
                 within150.append(o)
+            if (aft_possible and d <= 100 and o["mag"] is not None
+                    and o["mag"] < q["mag"]
+                    and q["time_ms"] < o["time_ms"]
+                    <= q["time_ms"] + 30 * 86400_000):
+                aft_count += 1
         nearby.sort(key=lambda x: x[0])
     ctx = ""
+    if aft_possible:
+        age_ms = NOW.timestamp() * 1000 - q["time_ms"]
+        if age_ms >= 30 * 86400_000:
+            aft_txt = (f'Aftershocks recorded within 100 km in the 30 days '
+                       f'after this quake: <strong>{aft_count}</strong> '
+                       f'smaller than the mainshock (from our records — '
+                       f'M2.5+ in the US, M4.5+ elsewhere).')
+        else:
+            days = age_ms / 86400_000
+            if days < 1:
+                span = "in the first day after this quake (less than a " \
+                       "full day has passed)"
+            elif int(days) == 1:
+                span = "in the first day after this quake"
+            else:
+                span = f"in the first {int(days)} days after this quake"
+            aft_txt = (f'Aftershocks recorded within 100 km so far, '
+                       f'{span}: <strong>{aft_count}</strong> smaller than '
+                       f'the mainshock (from our records — M2.5+ in the US, '
+                       f'M4.5+ elsewhere). The 30-day window is still '
+                       f'open, so this count can grow.')
+        ctx += f'<h2>Aftershocks</h2><p>{aft_txt}</p>'
     if within150:
         big = max(within150, key=lambda o: o["mag"] or 0)
         when = dt(big["time_ms"]).date().isoformat()
@@ -966,6 +1040,7 @@ def build_quake_page(q, quakes, root):
 <div class="card"><table>{rows}</table>
 <p class="small">Source: <a href="{T.esc(q['url'] or 'https://earthquake.usgs.gov')}">USGS event page</a>.
 Data © U.S. Geological Survey, reproduced as published.</p></div>
+{dyfi_html}
 {quake_map}
 <div class="card">{ctx or '<p>No other earthquakes within 500 km appear in our collected records.</p>'}{place_link}</div>
 """
@@ -1698,9 +1773,10 @@ def main():
 
     articles = load_articles()
     build_home(quakes, alerts, major_alerts, articles)
+    details = store.get("details") or {}
     for q in quakes:
         if q["page"]:
-            build_quake_page(q, quakes, "../../")
+            build_quake_page(q, quakes, details, "../../")
 
     for a in major_alerts:
         build_alert_page(a, "../../")
