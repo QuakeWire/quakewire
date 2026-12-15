@@ -214,7 +214,10 @@ def esc(x):
     return html.escape("" if x is None else str(x), quote=True)
 
 
-def page(title, description, root, body, build_stamp, head_extra=""):
+def page(title, description, root, body, build_stamp, head_extra="",
+         canonical=""):
+    canonical_tag = ('<link rel="canonical" href="' + esc(canonical) + '">'
+                     if canonical else "")
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -226,6 +229,7 @@ def page(title, description, root, body, build_stamp, head_extra=""):
 <link rel="apple-touch-icon" href="{root}assets/icons/apple-touch-icon.png">
 <title>{esc(title)}</title>
 <meta name="description" content="{esc(description)}">
+{canonical_tag}
 <style>{CSS}</style>
 {ga_snippet()}
 {head_extra}

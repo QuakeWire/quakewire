@@ -31,6 +31,8 @@ import templates as T  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 STORE_PATH = os.path.join(HERE, "data", "store.json")
 CONFIG_PATH = os.path.join(HERE, "config.json")
+with open(CONFIG_PATH, encoding="utf-8") as _fh:
+    BASE_URL = json.load(_fh).get("base_url", "").rstrip("/")
 DIST = os.path.join(HERE, "dist")
 ARTICLES_DIR = os.path.join(HERE, "articles")
 
@@ -200,8 +202,10 @@ def emit(rel_dir, title, desc, body, kind, lastmod=None, freq="daily",
     """Write one page; rel_dir like 'earthquakes/abc/' ('' for home)."""
     depth = rel_dir.count("/")
     root = "../" * depth
+    canonical = f"{BASE_URL}/{rel_dir}" if rel_dir else f"{BASE_URL}/"
     write(os.path.join(rel_dir, "index.html"),
-          T.page(title, desc, root, body, STAMP, head_extra=head_extra))
+          T.page(title, desc, root, body, STAMP, head_extra=head_extra,
+                 canonical=canonical))
     sitemap.append((rel_dir, lastmod or TODAY.isoformat(), freq))
     counts[kind] += 1
 
