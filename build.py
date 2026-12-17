@@ -1521,7 +1521,7 @@ def build_history():
         emit(f'history/{h["slug"]}/',
              f'M{h["mag"]:.1f} {h["event_name"]} ({h["date_iso"][:4]}) | '
              f'QuakeWire',
-             h["desc"], body, "history_page", lastmod=h["date_iso"],
+             h["desc"], body, "history_page",
              freq="yearly", head_extra=leaflet_head(root))
     # --- hub ---
     rows = []
