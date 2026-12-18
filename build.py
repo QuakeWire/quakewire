@@ -1433,13 +1433,19 @@ def build_quake_page(q, quakes, details, root):
     facts.append(("Data last updated by USGS", fmt_dt(q["updated_ms"])))
     rows = "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in facts)
 
-    # DYFI felt-by-place mini-table: the places with the most reports,
-    # exactly as the USGS DYFI by-place file published them.
+    # Did You Feel It? — Phase 1 module (display only). Renders only
+    # when the USGS received at least 10 felt reports for the event;
+    # below that, the facts table's "Felt reports" row is the whole
+    # display. Reports themselves are made on the official USGS form,
+    # linked at the foot of the module — there is no on-site check-in.
     dyfi_html = ""
     dyfi_places = det.get("dyfi_places") or []
-    if dyfi_places:
+    dyfi_total = det.get("dyfi_responses")
+    if dyfi_total is None:
+        dyfi_total = q["felt"] or 0
+    if dyfi_total >= 10:
         prows = []
-        for p in dyfi_places:
+        for p in dyfi_places[:15]:
             loc = T.esc(p["place"])
             if p.get("zip"):
                 loc += f' <span class="small">({T.esc(p["zip"])})</span>'
@@ -1448,21 +1454,50 @@ def build_quake_page(q, quakes, details, root):
                     if p.get("dist_km") is not None else "—")
             prows.append(f'<tr><td>{loc}</td><td>{p["nresp"]:,}</td>'
                          f'<td>{cdi}</td><td>{dist}</td></tr>')
+        summary = (f'{dyfi_total:,} people reported feeling this '
+                   f'earthquake to the USGS.')
+        if det.get("dyfi_max_cdi") is not None:
+            top = max((p for p in dyfi_places
+                       if p.get("cdi") is not None),
+                      key=lambda p: p["cdi"], default=None)
+            summary += (f' The strongest reported shaking was CDI '
+                        f'{det["dyfi_max_cdi"]:.1f}')
+            if top:
+                summary += f' — at {T.esc(top["place"])}'
+            summary += '.'
+        table = ""
+        if prows:
+            table = ('<table class="list"><tr><th>Place</th>'
+                     '<th>Felt reports</th><th>Intensity (CDI)</th>'
+                     '<th>Distance</th></tr>'
+                     + "".join(prows) + "</table>")
         total = det.get("dyfi_places_total")
         note = ""
         if total:
-            note = (f'<p class="small">Felt reports came from {total:,} '
-                    f'places in total; the table shows the '
-                    f'{len(dyfi_places)} with the most reports. Intensity '
-                    f'is the Community Determined Intensity (CDI) the USGS '
-                    f'computed for that place, and distance is the '
-                    f'hypocentral distance the USGS published for it.</p>')
-        dyfi_html = ('<div class="card"><h2>Where it was felt — most '
-                     'reports by place (USGS “Did You Feel It?”)</h2>'
-                     '<table class="list"><tr><th>Place</th>'
-                     '<th>Felt reports</th><th>Intensity (CDI)</th>'
-                     '<th>Distance</th></tr>'
-                     + "".join(prows) + "</table>" + note + "</div>")
+            note = (f'Felt reports came from {total:,} places in '
+                    f'total; the table shows the {len(dyfi_places[:15])} '
+                    f'with the most reports. Intensity is the Community '
+                    f'Determined Intensity (CDI) the USGS computed for '
+                    f'that place, and distance is the hypocentral '
+                    f'distance the USGS published for it. ')
+        fetched = (det.get("fetched_at") or "")[:10]
+        dyfi_html = ('<div class="card"><h2>Did You Feel It?</h2>'
+                     f'<p>{summary}</p>'
+                     '<p>These are reader reports collected by the '
+                     'USGS — unverified observations, not instrument '
+                     'readings — and feeling an earthquake, or not '
+                     'feeling it, is not a measure of damage or '
+                     'safety.</p>'
+                     + table
+                     + f'<p class="small">{note}Source: USGS Did You '
+                     f'Feel It? reports for this event'
+                     + (f', as fetched {T.esc(fetched)}' if fetched
+                        else '')
+                     + '. Felt it yourself? <a href="'
+                     + T.esc(q["url"])
+                     + '/tellus">Report it on the official USGS '
+                     'form</a> — reports there help the USGS map '
+                     'shaking.</p></div>')
 
     # Context layer: nearby events from the collected data only. The
     # aftershock count rides the same pass: stored events smaller than

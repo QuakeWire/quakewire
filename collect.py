@@ -153,7 +153,7 @@ DETAIL_SIG_MIN = 250
 DETAIL_FELT_MIN = 25
 DETAIL_MAG_MIN = 5.0
 DETAIL_FETCH_LIMIT = 60
-DETAIL_PLACES_TOP = 8  # by-place rows kept per event (most reports first)
+DETAIL_PLACES_TOP = 15   # DYFI by-place rows kept per event (spec cap)  # by-place rows kept per event (most reports first)
 DETAIL_TIMEOUT = 30  # seconds per detail request (summary pulls use 120)
 
 
