@@ -756,6 +756,264 @@ ALERT_SEARCH_JS = """<script>
 })();
 </script>"""
 
+SHARECARD_JS = """
+<script>
+function qwShareCard(filename, headline, big, lines) {
+  var c = document.createElement("canvas");
+  c.width = 1000; c.height = 1500;
+  var x = c.getContext("2d");
+  x.fillStyle = "#10243e"; x.fillRect(0, 0, 1000, 1500);
+  x.fillStyle = "#ffc400"; x.fillRect(0, 0, 1000, 14);
+  x.fillStyle = "#ffffff"; x.textAlign = "center";
+  x.font = "700 64px -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+  x.fillText("QuakeWire", 500, 130);
+  x.font = "400 34px -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+  x.fillStyle = "#bcd2ea";
+  x.fillText(headline, 500, 210);
+  x.fillStyle = "#ffffff";
+  x.font = "800 170px -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+  var bigLines = big.split("\\n");
+  var y = 560;
+  bigLines.forEach(function(bl) { x.fillText(bl, 500, y); y += 185; });
+  x.font = "400 40px -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+  x.fillStyle = "#dcebfb";
+  function wrap(text, yy) {
+    var words = text.split(" "), line = "";
+    for (var i = 0; i < words.length; i++) {
+      var t = line ? line + " " + words[i] : words[i];
+      if (x.measureText(t).width > 860 && line) {
+        x.fillText(line, 500, yy); yy += 56; line = words[i];
+      } else { line = t; }
+    }
+    if (line) { x.fillText(line, 500, yy); yy += 56; }
+    return yy;
+  }
+  y += 30;
+  lines.forEach(function(ln) { y = wrap(ln, y) + 24; });
+  x.font = "400 30px -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+  x.fillStyle = "#8fa9c4";
+  x.fillText("quakewire.net", 500, 1420);
+  var a = document.createElement("a");
+  a.download = filename;
+  a.href = c.toDataURL("image/png");
+  a.click();
+}
+</script>
+"""
+
+
+def how_close_js(root):
+    """The How Close Was It? tool logic, shared by the homepage card and
+    the /tools/how-close/ page. Client-side only: the Census ZCTA table
+    and our published 30-day quake file; distances are computed in the
+    visitor's browser from the ZCTA's Census internal point."""
+    js = """
+<script>
+(function() {
+  var $ = function(id) { return document.getElementById(id); };
+  if (!$("hc-zip")) { return; }
+  var zipData = null, quakes = null, loading = null;
+  function havMi(a, b, c, d) { var R = 3959, x = (c - a) * Math.PI / 180,
+    y = (d - b) * Math.PI / 180;
+    var h = Math.sin(x / 2) * Math.sin(x / 2) + Math.cos(a * Math.PI / 180)
+      * Math.cos(c * Math.PI / 180) * Math.sin(y / 2) * Math.sin(y / 2);
+    return 2 * R * Math.asin(Math.sqrt(h)); }
+  function esc(s) { var d = document.createElement("div");
+    d.textContent = s || ""; return d.innerHTML; }
+  function fmtT(ms) { return new Date(ms).toISOString().replace("T", " ")
+    .slice(0, 16) + " UTC"; }
+  function mag(m) { return m == null ? "?" : m.toFixed(1); }
+  function loadData() {
+    if (zipData && quakes) { return Promise.resolve(); }
+    if (!loading) {
+      loading = Promise.all([
+        fetch("__ROOT__data/zcta.json").then(function(r) { return r.json(); }),
+        fetch("__ROOT__data/quakes-30.json").then(function(r) { return r.json(); })
+      ]).then(function(res) { zipData = res[0].z; quakes = res[1]; });
+    }
+    return loading;
+  }
+  function stat(n, l) { return '<div class="stat"><div class="n">' + n
+    + '</div><div class="l">' + l + '</div></div>'; }
+  function run() {
+    var zip = $("hc-zip").value.trim();
+    var status = $("hc-status"), out = $("hc-result");
+    if (!/^\\d{5}$/.test(zip)) {
+      status.textContent = "Enter a 5-digit US ZIP code."; return;
+    }
+    status.textContent = "Loading the earthquake records\\u2026";
+    loadData().then(function() {
+      var ent = zipData[zip];
+      if (!ent) {
+        status.textContent = "That ZIP code has no area in the Census "
+          + "Bureau's ZCTA table (some P.O. Box and single-site ZIPs have "
+          + "none). Try a nearby residential ZIP code.";
+        out.innerHTML = ""; return;
+      }
+      var lat = ent[0], lon = ent[1];
+      var where = "ZIP " + zip + (ent[3] ? " \\u2014 " + ent[3] : "")
+        + (ent[4] ? ", " + ent[4] : "");
+      var todayStr = new Date().toISOString().slice(0, 10);
+      var largest = null, nearestToday = null, nearest30 = null;
+      quakes.forEach(function(q) {
+        var d = havMi(lat, lon, q[1], q[2]);
+        var isToday = new Date(q[5]).toISOString().slice(0, 10) === todayStr;
+        if (isToday) {
+          if (!largest || (q[3] || 0) > (largest[3] || 0)) { largest = q; }
+          if (!nearestToday || d < nearestToday.d) {
+            nearestToday = {q: q, d: d};
+          }
+        }
+        if (!nearest30 || d < nearest30.d) { nearest30 = {q: q, d: d}; }
+      });
+      var html = '<div class="stats">';
+      if (largest) {
+        var dl = havMi(lat, lon, largest[1], largest[2]);
+        html += stat(Math.round(dl).toLocaleString() + " mi",
+          "to today's largest, M" + mag(largest[3]));
+        html += stat(nearestToday
+          ? Math.round(nearestToday.d).toLocaleString() + " mi" : "\\u2014",
+          "to today's nearest earthquake");
+      } else {
+        html += stat("\\u2014", "No significant earthquakes recorded yet today (UTC)");
+      }
+      html += stat(nearest30
+        ? Math.round(nearest30.d).toLocaleString() + " mi" : "\\u2014",
+        "to the nearest in the last 30 days");
+      html += "</div>";
+      var lines = [];
+      if (largest) {
+        var link = largest[6]
+          ? '<a href="__ROOT__earthquakes/' + largest[0] + '/index.html">'
+            + esc(largest[4]) + "</a>" : esc(largest[4]);
+        html += "<p><strong>Today's largest:</strong> M" + mag(largest[3])
+          + " \\u2014 " + link + " \\u00b7 " + fmtT(largest[5]) + "</p>";
+        lines.push("Today's largest earthquake, M" + mag(largest[3]) + " "
+          + (largest[4] || "") + ", was "
+          + Math.round(havMi(lat, lon, largest[1], largest[2]))
+            .toLocaleString()
+          + " miles from " + where + ".");
+      }
+      if (nearest30) {
+        var q = nearest30.q;
+        var link2 = q[6]
+          ? '<a href="__ROOT__earthquakes/' + q[0] + '/index.html">'
+            + esc(q[4]) + "</a>"
+          : '<a href="' + esc(q[7] || "https://earthquake.usgs.gov") + '">'
+            + esc(q[4]) + "</a>";
+        html += "<p><strong>Nearest in 30 days:</strong> M" + mag(q[3])
+          + " \\u2014 " + link2 + " \\u00b7 " + fmtT(q[5]) + " \\u00b7 about "
+          + Math.round(nearest30.d).toLocaleString() + " miles ("
+          + Math.round(nearest30.d * 1.609).toLocaleString() + " km) away</p>";
+        lines.push("The nearest in the last 30 days was M" + mag(q[3])
+          + ", about " + Math.round(nearest30.d).toLocaleString()
+          + " miles away.");
+      }
+      html += '<p class="small">Distances are measured from the centre of '
+        + esc(where) + " (the Census Bureau's ZCTA internal point), to "
+        + "each earthquake's epicentre as published by the USGS. Distance "
+        + "is not a safety measure: a distant large earthquake can matter "
+        + 'more than a near small one. <a href="__ROOT__articles/'
+        + 'how-earthquake-magnitude-works/index.html">What the magnitudes '
+        + "mean \\u2192</a></p>";
+      html += '<p><button id="hc-share" class="ghostbtn">Download this '
+        + "result as a share card (PNG)</button></p>";
+      out.innerHTML = html;
+      status.textContent = "";
+      if (window.gtag) { gtag("event", "how_close_used"); }
+      var big = largest
+        ? Math.round(havMi(lat, lon, largest[1], largest[2]))
+            .toLocaleString() + " miles"
+        : "No quakes yet today";
+      $("hc-share").addEventListener("click", function() {
+        qwShareCard("quakewire-how-close-" + zip + ".png",
+          "How close was today's largest earthquake?", big,
+          lines.concat(["Data: USGS earthquake records and US Census "
+            + "Bureau ZCTA locations. Measured from the centre of "
+            + where + "."]));
+      });
+    }).catch(function() {
+      status.textContent = "The data files did not load \\u2014 please "
+        + "try again.";
+    });
+  }
+  $("hc-go").addEventListener("click", run);
+  $("hc-zip").addEventListener("keydown", function(e) {
+    if (e.key === "Enter") { run(); }
+  });
+})();
+</script>
+"""
+    return js.replace("__ROOT__", root)
+
+
+def how_close_card(root, heading="How close was it?"):
+    return f"""
+<div class="card">
+<h2>{T.esc(heading)}</h2>
+<p class="small">Enter your ZIP code to see how far today's earthquakes —
+and the nearest one in the last 30 days — were from you. Distances are
+computed in your browser from the Census Bureau's ZIP area locations and
+the USGS earthquake records this site publishes; your ZIP is not sent to
+us or stored.</p>
+<div class="searchrow">
+<input type="text" id="hc-zip" inputmode="numeric" autocomplete="postal-code"
+ placeholder="ZIP code — e.g. 23233" maxlength="5">
+<button id="hc-go">How close?</button>
+</div>
+<p class="small" id="hc-status"></p>
+<div id="hc-result"></div>
+</div>
+{SHARECARD_JS}
+{how_close_js(root)}
+"""
+
+
+def build_how_close():
+    root = "../../"
+    body = f"""
+<h1 class="ptitle">How Close Was It?</h1>
+<p>Every day, the USGS records significant earthquakes around the world.
+This tool answers the personal version of the news: <strong>how far were
+they from you?</strong> Enter a ZIP code and it measures — from the
+centre of that ZIP code area — to today's largest earthquake, today's
+nearest earthquake, and the nearest earthquake of the last 30 days in
+our records (magnitude 4.5+ worldwide, 2.5+ in the United States).</p>
+{T.notice_box()}
+{how_close_card(root, "Check your ZIP code")}
+<div class="card"><h2>How it works, and what the numbers mean</h2>
+<p>ZIP code locations are the <strong>internal points of the Census
+Bureau's ZIP Code Tabulation Areas</strong> (2020 Census geography) —
+roughly the centre of each ZIP's area, not a street address, so treat
+each distance as "from your neighbourhood," accurate to a few miles.
+Earthquake positions, magnitudes and times are the USGS's, exactly as
+published in the same records that fill the rest of this site.</p>
+<p>Distance is context, not a verdict. A magnitude 7 a thousand miles
+away can matter more than a magnitude 3 next door; depth, local ground
+and building quality decide what is felt and what is damaged. If you
+felt shaking, the official record is the USGS's own
+<a href="https://earthquake.usgs.gov/earthquakes/eventpage/">“Did You
+Feel It?”</a> system — and for anything urgent, official alerts come
+from the USGS and the National Weather Service, not from this site.</p>
+<p class="small">Sources: USGS earthquake catalog (via this site's
+30-day records file, refreshed every 30 minutes); US Census Bureau
+TIGERweb ZCTA internal points and the 2020 ZCTA-to-county relationship
+file. Your ZIP code is used only in your browser.</p>
+</div>
+"""
+    og = ('<meta property="og:title" content="How Close Was It? — '
+          'earthquakes near your ZIP | QuakeWire">'
+          '<meta property="og:description" content="How far were today\'s '
+          'earthquakes from your ZIP code? Distances from USGS records '
+          'and Census ZIP locations.">'
+          '<meta property="og:type" content="website">')
+    emit("tools/how-close/", "How Close Was It? — earthquakes near your ZIP code | QuakeWire",
+         "Enter a ZIP code to see how far today's largest and nearest "
+         "earthquakes were from you, from USGS records and Census ZIP "
+         "locations.",
+         body, "tool_how_close", freq="daily", head_extra=og)
+
+
 def build_home(quakes, alerts, major_alerts, articles=()):
     root = ""
     page_q = [q for q in quakes if q["page"]]
@@ -825,6 +1083,7 @@ def build_home(quakes, alerts, major_alerts, articles=()):
 <p class="pdate">{fmt_day(TODAY)}</p>
 {stats}
 {watch_card()}
+{how_close_card(root)}
 {home_map}
 <div class="card"><h2>Earthquakes near you</h2>
 <p class="small">Search a year of significant earthquakes around any place —
@@ -1810,6 +2069,16 @@ def main():
     build_articles(articles)
     build_search_and_data(quakes, sorted(by_state.keys()),
                           [n for n, _ in region_list])
+    build_how_close()
+
+    # Committed feature data assets (built by features_data.py) are
+    # copied verbatim into dist/data/ for the client-side tools.
+    for asset in ("zcta.json", "wxhistory.json", "counties.json"):
+        src = os.path.join(HERE, "data", asset)
+        if os.path.exists(src):
+            with open(src, encoding="utf-8") as fh:
+                write(os.path.join("data", asset), fh.read())
+            counts["data_assets"] += 1
 
     # 404 page
     write("404.html", T.page("Page not found", "Page not found", "",
