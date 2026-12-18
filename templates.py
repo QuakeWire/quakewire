@@ -247,6 +247,8 @@ def page(title, description, root, body, build_stamp, head_extra="",
 <a href="{root}places/index.html">Places</a>
 <a href="{root}tools/how-close/index.html">How Close?</a>
 <a href="{root}clock/index.html">Big One Clock</a>
+<a href="{root}tools/weather-history/index.html">Weather History</a>
+<a href="{root}tools/shake-score/index.html">Shake Score</a>
 <a href="{root}articles/index.html">Articles</a>
 <a href="{root}about/index.html">About &amp; Sources</a></div>
 <div style="white-space:nowrap"><a href="{root}history/index.html">The Largest Earthquakes - A Photographic History</a></div>

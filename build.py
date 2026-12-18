@@ -1022,6 +1022,574 @@ def _clock_days(ms):
     return max(0, int((NOW.timestamp() * 1000 - ms) // 86400_000))
 
 
+def weather_history_js():
+    return """
+<script>
+(function() {
+  var form = document.getElementById("wxh-form");
+  if (!form) { return; }
+  var input = document.getElementById("wxh-zip");
+  var out = document.getElementById("wxh-out");
+  var zcta = null, wx = null, loading = null;
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
+      return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;",
+              "'": "&#39;"}[c];
+    });
+  }
+  function havMi(la1, lo1, la2, lo2) {
+    var p = Math.PI / 180;
+    var h = Math.sin((la2 - la1) * p / 2) * Math.sin((la2 - la1) * p / 2)
+      + Math.cos(la1 * p) * Math.cos(la2 * p)
+      * Math.sin((lo2 - lo1) * p / 2) * Math.sin((lo2 - lo1) * p / 2);
+    return 2 * 3958.8 * Math.asin(Math.sqrt(h));
+  }
+  function load() {
+    if (zcta && wx) { return Promise.resolve(); }
+    if (!loading) {
+      loading = Promise.all([
+        fetch("../../data/zcta.json").then(function(r) { return r.json(); }),
+        fetch("../../data/wxhistory.json").then(function(r) { return r.json(); })
+      ]).then(function(res) { zcta = res[0].z; wx = res[1]; });
+    }
+    return loading;
+  }
+  function mmdd(d) {
+    return ("0" + (d.getMonth() + 1)).slice(-2)
+      + ("0" + d.getDate()).slice(-2);
+  }
+  var NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday",
+               "Friday", "Saturday"];
+  var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug",
+             "Sep", "Oct", "Nov", "Dec"];
+  function render(zip) {
+    var z = zcta[zip];
+    if (!z) {
+      out.innerHTML = '<div class="card"><p>That ZIP code is not in '
+        + 'the Census ZCTA list (some ZIPs are post-office-box or '
+        + 'single-building codes with no area). Try a nearby '
+        + 'residential ZIP.</p></div>';
+      return;
+    }
+    var sid = (wx.zip3 || {})[zip.slice(0, 3)];
+    var rec = sid ? (wx.stations || {})[sid] : null;
+    if (!rec) {
+      out.innerHTML = '<div class="card"><p>No NOAA weather station '
+        + 'with 30+ years of daily records sits within range of ZIP '
+        + esc(zip) + ' in the archive yet, so there is no honest '
+        + 'record book to show for it.</p></div>';
+      return;
+    }
+    var st = rec.station;
+    var dist = havMi(z[0], z[1], st.lat, st.lon);
+    var storms = (wx.storms || {})[z[2]] || {};
+    var rows = "", i, d, key, r, cells, s;
+    var todayKey = mmdd(new Date());
+    var todayNorm = null, todayRec = null;
+    for (i = 0; i < 7; i++) {
+      d = new Date();
+      d.setDate(d.getDate() + i);
+      key = mmdd(d);
+      r = (rec.days || {})[key];
+      cells = "";
+      if (r) {
+        cells = "<td>" + (r[0] != null ? r[0] + "&deg;F (" + r[1] + ")" : "—") + "</td>"
+          + "<td>" + (r[2] != null ? r[2] + "&deg;F (" + r[3] + ")" : "—") + "</td>"
+          + "<td>" + (r[4] != null ? r[4] + " in (" + r[5] + ")" : "—") + "</td>"
+          + "<td>" + (r[6] != null ? r[6] + "&deg;F" : "—") + " / "
+          + (r[7] != null ? r[7] + "&deg;F" : "—") + "</td>";
+        if (key === todayKey) { todayNorm = r[6]; todayRec = r; }
+      } else {
+        cells = '<td colspan="4">No record for this date at this station.</td>';
+      }
+      s = storms[key];
+      if (s) {
+        cells += '</tr><tr><td colspan="5" class="small">On this date in '
+          + s[0] + ": " + esc(s[1]) + " (NOAA Storm Events, "
+          + esc(z[3]) + ")</td>";
+      }
+      rows += "<tr><td><strong>" + (i === 0 ? "Today" : NAMES[d.getDay()])
+        + "</strong><br>" + MON[d.getMonth()] + " " + d.getDate()
+        + "</td>" + cells + "</tr>";
+    }
+    out.innerHTML = '<div class="card"><h2>This week around ZIP '
+      + esc(zip) + " — " + esc(z[3]) + ", " + esc(z[4]) + '</h2>'
+      + '<p class="small">Records and normals are from the NOAA '
+      + 'station <strong>' + esc(st.name) + "</strong>"
+      + (st.state ? " (" + esc(st.state) + ")" : "")
+      + ", about " + dist.toFixed(0) + " miles from this ZIP's "
+      + 'centre point — the station is always named because records '
+      + 'belong to the station, not the town.</p>'
+      + '<p id="wxh-forecast" class="small"></p>'
+      + '<table class="list"><tr><th>Day</th><th>Record high</th>'
+      + '<th>Record low</th><th>Record rain (one day)</th>'
+      + '<th>Normal high / low</th></tr>' + rows + "</table>"
+      + '<p class="small">Record years are in parentheses. Normals '
+      + "are the station's own 1991–2020 daily averages, computed "
+      + "from its NOAA GHCN-Daily record.</p></div>";
+    if (typeof gtag === "function") {
+      gtag("event", "weather_history_used");
+    }
+    // Forecast contrast: the National Weather Service forecast for
+    // this ZIP's point, fetched live (a per-ZIP forecast cannot be
+    // baked into a static page at rebuild time).
+    var fel = document.getElementById("wxh-forecast");
+    fetch("https://api.weather.gov/points/" + z[0].toFixed(4) + ","
+      + z[1].toFixed(4))
+      .then(function(r) { return r.json(); })
+      .then(function(p) {
+        return fetch(p.properties.forecast).then(function(r) {
+          return r.json();
+        });
+      })
+      .then(function(fc) {
+        var periods = (fc.properties || {}).periods || [];
+        var day = null, night = null, i2;
+        for (i2 = 0; i2 < periods.length; i2++) {
+          if (periods[i2].isDaytime && day === null) { day = periods[i2]; }
+          if (!periods[i2].isDaytime && night === null) {
+            night = periods[i2];
+          }
+        }
+        var bits = [];
+        if (day && todayNorm != null) {
+          var diff = day.temperature - todayNorm;
+          bits.push("Today's forecast high is " + day.temperature
+            + "&deg;F — " + Math.abs(diff) + "&deg; "
+            + (diff > 0 ? "above" : diff < 0 ? "below" : "equal to")
+            + " the normal high of " + todayNorm + "&deg;F for this "
+            + "date at " + esc(st.name) + ".");
+        }
+        if (day && todayRec && todayRec[0] != null) {
+          bits.push("The record high for today is " + todayRec[0]
+            + "&deg;F, set in " + todayRec[1] + ".");
+        }
+        if (bits.length) {
+          fel.innerHTML = "<strong>Forecast vs. history:</strong> "
+            + bits.join(" ") + ' <span class="small">(Forecast: '
+            + "National Weather Service, fetched just now.)</span>";
+        }
+      })
+      .catch(function() {
+        fel.textContent = "";
+      });
+  }
+  form.addEventListener("submit", function(ev) {
+    ev.preventDefault();
+    var zip = (input.value || "").replace(/\\D/g, "").slice(0, 5);
+    if (zip.length !== 5) {
+      out.innerHTML = '<div class="card"><p>Enter a 5-digit ZIP '
+        + "code.</p></div>";
+      return;
+    }
+    out.innerHTML = '<div class="card"><p>Loading the record '
+      + "book…</p></div>";
+    load().then(function() { render(zip); }).catch(function() {
+      out.innerHTML = '<div class="card"><p>The record-book data '
+        + "could not be loaded. Please try again.</p></div>";
+    });
+  });
+})();
+</script>
+"""
+
+
+def build_weather_history():
+    """Your Town, This Week in Weather History (Feature 4): a static
+    tool page; the record book itself is data/wxhistory.json, built
+    by features_data.py from NOAA GHCN-Daily station records and the
+    NOAA Storm Events database."""
+    body = f"""
+<h1 class="ptitle">Your Town, This Week in Weather History</h1>
+<p>Enter a ZIP code and see this week's weather record book for the
+nearest long-running NOAA station: the record high, record low and
+record one-day rainfall for each date, the normal high and low, any
+notable storm the county saw on the same date in past years — and how
+today's National Weather Service forecast compares with the normal.</p>
+{T.notice_box()}
+<div class="card"><h2>Look up your town</h2>
+<form id="wxh-form">
+<label for="wxh-zip">ZIP code</label>
+<input id="wxh-zip" inputmode="numeric" autocomplete="postal-code"
+ size="7" maxlength="5" placeholder="e.g. 23233">
+<button type="submit">Show this week in history</button>
+</form>
+<p class="small">Your ZIP is used only in your browser, against data
+files this page downloads — it is not sent to us or stored.</p></div>
+<div id="wxh-out" aria-live="polite"></div>
+<div class="card"><h2>How to read the record book</h2>
+<p>Records belong to a <strong>station</strong>, not a town: the page
+always names the station and its distance from your ZIP, because a
+record set at an airport 20 miles away is still the honest local
+record, and pretending it was measured on your street would not be.
+Normals are the station's own 1991–2020 daily averages. A record is a
+fact about the past, not a prediction: a date whose record high is
+105°F is not "due" another one, and a mild forecast does not break
+anything. Storm entries come from the NOAA Storm Events database and
+show the single most severe recorded event for your county on that
+calendar date since 1990, where one exists.</p>
+<p class="small">Sources: NOAA GHCN-Daily station archive via NCEI
+(the federal station archive behind NOAA's climate records; daily
+records and 1991–2020 normals computed from each station's own
+record); NOAA/NCEI Storm Events database (storm history); National
+Weather Service api.weather.gov (forecast, fetched live). ZIP
+locations and counties: US Census Bureau ZCTA data.</p></div>
+{weather_history_js()}
+"""
+    emit("tools/weather-history/",
+         "Your Town, This Week in Weather History | QuakeWire",
+         "This week's record highs, record lows, record rainfall, "
+         "normals and past storms for your ZIP's nearest long-running "
+         "NOAA station — plus today's forecast against the normal.",
+         body, "weather_history", freq="weekly")
+
+
+ABBR_TO_STATE = {
+    "AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas",
+    "CA": "California", "CO": "Colorado", "CT": "Connecticut",
+    "DE": "Delaware", "DC": "District of Columbia", "FL": "Florida",
+    "GA": "Georgia", "HI": "Hawaii", "ID": "Idaho", "IL": "Illinois",
+    "IN": "Indiana", "IA": "Iowa", "KS": "Kansas", "KY": "Kentucky",
+    "LA": "Louisiana", "ME": "Maine", "MD": "Maryland",
+    "MA": "Massachusetts", "MI": "Michigan", "MN": "Minnesota",
+    "MS": "Mississippi", "MO": "Missouri", "MT": "Montana",
+    "NE": "Nebraska", "NV": "Nevada", "NH": "New Hampshire",
+    "NJ": "New Jersey", "NM": "New Mexico", "NY": "New York",
+    "NC": "North Carolina", "ND": "North Dakota", "OH": "Ohio",
+    "OK": "Oklahoma", "OR": "Oregon", "PA": "Pennsylvania",
+    "RI": "Rhode Island", "SC": "South Carolina", "SD": "South Dakota",
+    "TN": "Tennessee", "TX": "Texas", "UT": "Utah", "VT": "Vermont",
+    "VA": "Virginia", "WA": "Washington", "WV": "West Virginia",
+    "WI": "Wisconsin", "WY": "Wyoming", "AS": "American Samoa",
+    "GU": "Guam", "MP": "Northern Mariana Islands", "PR": "Puerto Rico",
+    "VI": "Virgin Islands",
+}
+
+
+def _county_rel(geoid, c):
+    abbr = (c.get("state") or "us").lower()
+    return f"counties/{abbr}/{geo.slugify(c['name'])}/"
+
+
+def shake_score_js():
+    return """
+<script>
+(function() {
+  var form = document.getElementById("shake-form");
+  if (!form) { return; }
+  var input = document.getElementById("shake-zip");
+  var out = document.getElementById("shake-out");
+  var zcta = null, counties = null, loading = null;
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
+      return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;",
+              "'": "&#39;"}[c];
+    });
+  }
+  function slug(t) {
+    return String(t).normalize("NFD")
+      .replace(/[\\u0300-\\u036f]/g, "")
+      .replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "")
+      .toLowerCase() || "unknown";
+  }
+  function load() {
+    if (zcta && counties) { return Promise.resolve(); }
+    if (!loading) {
+      loading = Promise.all([
+        fetch("../../data/zcta.json").then(function(r) { return r.json(); }),
+        fetch("../../data/counties.json").then(function(r) { return r.json(); })
+      ]).then(function(res) {
+        zcta = res[0].z; counties = res[1].counties;
+      });
+    }
+    return loading;
+  }
+  function render(zip) {
+    var z = zcta[zip];
+    if (!z || !z[2]) {
+      out.innerHTML = '<div class="card"><p>That ZIP code has no '
+        + 'county in the Census data we use (some ZIPs are '
+        + 'post-office-box or single-building codes). Try a nearby '
+        + 'residential ZIP.</p></div>';
+      return;
+    }
+    var c = counties[z[2]];
+    if (!c || c.score == null) {
+      out.innerHTML = '<div class="card"><p>No Shake Score could be '
+        + 'computed for ' + esc(z[3]) + ' — too many of its inputs '
+        + 'are missing from the source data.</p></div>';
+      return;
+    }
+    var rel = "../../counties/" + (c.state || "us").toLowerCase()
+      + "/" + slug(c.name) + "/index.html";
+    var flag = c.inputs_used < 3
+      ? '<p class="small">Based on ' + c.inputs_used + ' of 3 inputs '
+        + 'for this county; the missing input is excluded and the '
+        + 'rest re-weighted.</p>' : "";
+    out.innerHTML = '<div class="card"><h2>' + esc(c.name) + ", "
+      + esc(c.state) + '</h2>'
+      + '<p style="text-align:center"><span class="stat" '
+      + 'style="display:inline-block"><span class="n">'
+      + c.score.toFixed(0) + '</span> <span class="l">Shake Score — '
+      + esc(c.band) + '</span></span></p>' + flag
+      + '<p>An index for understanding, not a prediction and not a '
+      + 'safety assessment. <a href="' + rel + '">See the full '
+      + 'breakdown for ' + esc(c.name)
+      + ' — its three inputs, sources and method →</a></p>'
+      + '<p><button type="button" id="shake-share">Download a share '
+      + 'card (image)</button></p></div>';
+    if (typeof gtag === "function") {
+      gtag("event", "shake_score_checked");
+    }
+    var btn = document.getElementById("shake-share");
+    if (btn && typeof qwShareCard === "function") {
+      btn.addEventListener("click", function() {
+        qwShareCard("shake-score-" + zip + ".png",
+          c.name + ", " + c.state,
+          "Shake Score " + c.score.toFixed(0) + " — " + c.band,
+          ["50% USGS hazard · 30% quake history · 20% fault proximity",
+           "An index for understanding — not a prediction,",
+           "and not a safety assessment.",
+           "Full breakdown: quakewire.net"]);
+      });
+    }
+  }
+  form.addEventListener("submit", function(ev) {
+    ev.preventDefault();
+    var zip = (input.value || "").replace(/\\D/g, "").slice(0, 5);
+    if (zip.length !== 5) {
+      out.innerHTML = '<div class="card"><p>Enter a 5-digit ZIP '
+        + "code.</p></div>";
+      return;
+    }
+    out.innerHTML = '<div class="card"><p>Loading county '
+      + "data…</p></div>";
+    load().then(function() { render(zip); }).catch(function() {
+      out.innerHTML = '<div class="card"><p>The county data could '
+        + "not be loaded. Please try again.</p></div>";
+    });
+  });
+})();
+</script>
+""" + SHARECARD_JS
+
+
+def build_shake_score(store_state_names=()):
+    """Your Shake Score (Feature 5): tool page + one page per county,
+    from data/counties.json (features_data.py shake). The score is an
+    index with a published formula — never a prediction, never a
+    safety assessment, and no county is ever called "safe"."""
+    path = os.path.join(HERE, "data", "counties.json")
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8") as fh:
+        asset = json.load(fh)
+    counties = asset["counties"]
+    meta = asset.get("meta") or {}
+    scored = {g: c for g, c in counties.items()
+              if c.get("score") is not None}
+    by_score = sorted(scored.items(), key=lambda t: -t[1]["score"])
+
+    def county_link(geoid, c, root):
+        return (f'<a href="{root}{_county_rel(geoid, c)}index.html">'
+                f'{T.esc(c["name"])}, {T.esc(c["state"])}</a>')
+
+    top_lis = "".join(
+        f'<li>{county_link(g, c, "../../")} — <strong>'
+        f'{c["score"]:.0f}</strong> ({T.esc(c["band"])})</li>'
+        for g, c in by_score[:10])
+    low_lis = "".join(
+        f'<li>{county_link(g, c, "../../")} — <strong>'
+        f'{c["score"]:.0f}</strong> ({T.esc(c["band"])})</li>'
+        for g, c in by_score[-10:][::-1])
+    tool_body = f"""
+<h1 class="ptitle">Your Shake Score</h1>
+<p>Enter a ZIP code to see its county's Shake Score: a 0–100 index
+built from three published ingredients — the USGS hazard model for
+the county (50%), how many magnitude 4+ earthquakes the USGS has
+recorded within 100 km of it since 1970 (30%), and how close the
+nearest mapped Quaternary fault runs (20%).</p>
+{T.notice_box()}
+<div class="card"><h2>Check a ZIP code</h2>
+<form id="shake-form">
+<label for="shake-zip">ZIP code</label>
+<input id="shake-zip" inputmode="numeric" autocomplete="postal-code"
+ size="7" maxlength="5" placeholder="e.g. 23233">
+<button type="submit">Get the Shake Score</button>
+</form>
+<p class="small">Your ZIP is used only in your browser, against data
+files this page downloads — it is not sent to us or stored.</p></div>
+<div id="shake-out" aria-live="polite"></div>
+<div class="card"><h2>What the score is — and is not</h2>
+<p>The Shake Score is <strong>an index for understanding, not a
+prediction and not a safety assessment</strong>. It compares counties
+with each other using long-run data; it says nothing about the chance
+of an earthquake on any date, and a low score never makes a county
+"safe" — earthquakes can and do happen outside the well-mapped
+zones. The full formula, the normalisation and every source are
+published on each county page and in the method note below.</p>
+<p class="small">{T.esc(meta.get('formula', ''))}</p></div>
+<div class="card"><h2>Highest and lowest scores</h2>
+<div class="cols"><div><h3>Highest</h3><ul class="events">{top_lis}
+</ul></div><div><h3>Lowest</h3><ul class="events">{low_lis}</ul></div>
+</div>
+<p><a href="../../counties/index.html">Every county's Shake Score
+→</a></p></div>
+{shake_score_js()}
+"""
+    emit("tools/shake-score/",
+         "Your Shake Score — a county earthquake index | QuakeWire",
+         "A 0–100 county index from USGS hazard (50%), M4+ quake "
+         "history since 1970 (30%) and fault proximity (20%). An "
+         "index for understanding — not a prediction, not a safety "
+         "assessment.",
+         tool_body, "shake_tool", freq="monthly")
+
+    # County hub: links to the per-state index pages.
+    by_state = defaultdict(list)
+    for geoid, c in counties.items():
+        by_state[c["state"]].append((geoid, c))
+    hub_parts = []
+    for abbr in sorted(by_state):
+        sname = ABBR_TO_STATE.get(abbr, abbr)
+        hub_parts.append(
+            f'<li><a href="{abbr.lower()}/index.html">{T.esc(sname)}'
+            f'</a> — {len(by_state[abbr])} counties</li>')
+    hub_body = f"""
+<h1 class="ptitle">Shake Scores by County</h1>
+<p>Every US county's Shake Score — a 0–100 index of USGS hazard
+(50%), magnitude 4+ earthquake history since 1970 (30%) and proximity
+to a mapped Quaternary fault (20%). An index for understanding, not a
+prediction and not a safety assessment; no score makes a place
+"safe". <a href="../tools/shake-score/index.html">Check a ZIP code
+instead →</a></p>
+{T.notice_box()}
+<div class="card"><ul class="events">{''.join(hub_parts)}</ul></div>
+"""
+    emit("counties/", "Shake Scores by County | QuakeWire",
+         "Every US county's Shake Score, grouped by state.",
+         hub_body, "county_hub", freq="monthly")
+    for abbr, items in by_state.items():
+        sname = ABBR_TO_STATE.get(abbr, abbr)
+        links = "".join(
+            f'<li><a href="{geo.slugify(c["name"])}/index.html">'
+            f'{T.esc(c["name"])}</a> — Shake Score '
+            f'<strong>{c["score"]:.0f}</strong> ({T.esc(c["band"])})</li>'
+            if c.get("score") is not None else
+            f'<li><a href="{geo.slugify(c["name"])}/index.html">'
+            f'{T.esc(c["name"])}</a> — score unavailable</li>'
+            for geoid, c in sorted(items, key=lambda t: t[1]["name"]))
+        body = f"""
+<h1 class="ptitle">Shake Scores — {T.esc(sname)} counties</h1>
+<p>County Shake Scores for {T.esc(sname)}: an index for
+understanding, not a prediction and not a safety assessment.</p>
+{T.notice_box()}
+<div class="card"><ul class="events">{links}</ul></div>
+<p><a href="../index.html">← All states</a></p>
+"""
+        emit(f"counties/{abbr.lower()}/",
+             f"Shake Scores — {sname} counties | QuakeWire",
+             f"County Shake Scores for {sname}.",
+             body, "county_state", freq="monthly")
+
+    method = (f'<p class="small">Method: {T.esc(meta.get("formula", ""))} '
+              f'Sources: {T.esc(meta.get("source", ""))} Data fetched '
+              f'{T.esc(meta.get("fetched", ""))}. Bands: Low under 25, '
+              f'Moderate 25–49, High 50–74, Very High 75–100. The '
+              f'inputs describe long-run exposure for the county as a '
+              f'whole; conditions vary within a county, and none of '
+              f'this is a safety assessment of any address.</p>')
+    for geoid, c in counties.items():
+        rel = _county_rel(geoid, c)
+        root = "../../../"
+        sname = ABBR_TO_STATE.get(c["state"], c["state"])
+        state_link = ""
+        if sname in (store_state_names or ()):
+            state_link = (f' · <a href="{root}states/'
+                          f'{geo.slugify(sname)}/index.html">Recent '
+                          f'earthquakes in {T.esc(sname)}</a>')
+        if c.get("score") is None:
+            body = f"""
+<h1 class="ptitle">{T.esc(c['name'])}, {T.esc(c['state'])} — Shake Score</h1>
+<p>No Shake Score could be computed for this county: too many of the
+three inputs are missing from the source data, and publishing a
+number anyway would mean inventing one.</p>
+{T.notice_box()}
+<div class="card">{method}</div>
+<p><a href="../index.html">← {T.esc(sname)} counties</a>{state_link}</p>
+"""
+            emit(rel, f"{c['name']}, {c['state']} Shake Score | QuakeWire",
+                 f"Shake Score data for {c['name']}, {c['state']}.",
+                 body, "county_page", freq="monthly")
+            continue
+        flag = ""
+        if c.get("inputs_used", 3) < 3:
+            flag = (f'<p><strong>Based on {c["inputs_used"]} of 3 '
+                    f'inputs</strong> — one input is unavailable for '
+                    f'this county in the source data, so it is excluded '
+                    f'and the remaining weights are renormalised.</p>')
+        pgam = (f'{c["pgam"]:.2f} g' if c.get("pgam") is not None
+                else "unavailable")
+        top_rows = "".join(
+            f'<li><strong>M{t["mag"]:.1f}</strong> — '
+            f'{T.esc(t["place"] or "—")} ({t["year"]})</li>'
+            for t in c.get("top") or [])
+        top_html = (f'<ul class="events">{top_rows}</ul>' if top_rows
+                    else '<p class="small">None recorded within 100 km '
+                         'since 1970.</p>')
+        fault_km = c.get("fault_km")
+        if fault_km is None:
+            fault_txt = ("none mapped within about 800 km in the "
+                         "USGS database — common in the eastern US, "
+                         "where many active faults are buried and "
+                         "unmapped; this input is therefore excluded "
+                         "for this county (see the note above)")
+        else:
+            fault_txt = (f'{fault_km:.0f} km ({fault_km * 0.621371:.0f} mi)'
+                         + (f' — the {T.esc(c["fault_name"])}'
+                            if c.get("fault_name") else ""))
+        body = f"""
+<h1 class="ptitle">{T.esc(c['name'])}, {T.esc(c['state'])} — Shake Score</h1>
+<div class="card" style="text-align:center">
+<div class="stat" style="display:inline-block"><div class="n">{c['score']:.0f}</div>
+<div class="l">Shake Score — {T.esc(c['band'])}</div></div>
+<p>An index for understanding, not a prediction and not a safety
+assessment. A lower score never makes a place "safe".</p>
+{flag}</div>
+{T.notice_box()}
+<div class="card"><h2>The three inputs</h2>
+<table>
+<tr><th>USGS hazard model (50%)</th><td>Peak ground acceleration
+with a 2%-in-50-years probability of exceedance (PGAM): <strong>{pgam}</strong>
+(USGS ASCE 7-22 design values, 2018 National Seismic Hazard Model,
+site class D). Normalised input score: {c.get('in_haz') if c.get('in_haz') is not None else '—'} of 100.</td></tr>
+<tr><th>Earthquake history (30%)</th><td><strong>{c['hist_count']:,}</strong>
+magnitude 4 or larger earthquakes within 100 km of the county's
+Census internal point since 1970 (USGS catalog). Normalised input score (log-scaled):
+{c.get('in_his') if c.get('in_his') is not None else '—'} of 100.</td></tr>
+<tr><th>Fault proximity (20%)</th><td>Nearest mapped Quaternary
+fault: <strong>{fault_txt}</strong> from the county's Census internal point (USGS
+Quaternary Fault and Fold Database). Normalised input score (closer
+scores higher, capped at 500 km): {c.get('in_flt') if c.get('in_flt') is not None else '—'} of 100.</td></tr>
+</table></div>
+<div class="card"><h2>Largest recorded earthquakes near this county</h2>
+<p class="small">The largest magnitude 4+ events within 100 km of the
+county's Census internal point in the USGS catalog since 1970:</p>
+{top_html}</div>
+<div class="card"><h2>Method and sources</h2>{method}
+<p>Try the neighbours: <a href="{root}tools/shake-score/index.html">
+check another ZIP</a> · <a href="../index.html">{T.esc(sname)}
+counties</a>{state_link}</p></div>
+"""
+        emit(rel,
+             f"{c['name']}, {c['state']} Shake Score: {c['score']:.0f} "
+             f"({c['band']}) | QuakeWire",
+             f"{c['name']}, {c['state']} Shake Score {c['score']:.0f} "
+             f"({c['band']}): USGS hazard, M4+ history since 1970 and "
+             f"nearest mapped fault, with the published formula.",
+             body, "county_page", freq="monthly")
+
+
 def build_bigone(store_quakes):
     """The Big One Clock: hub + one page per state/territory, from the
     committed data/bigone.json (features_data.py, USGS FDSN catalog
@@ -2362,7 +2930,9 @@ def main():
     build_search_and_data(quakes, sorted(by_state.keys()),
                           [n for n, _ in region_list])
     build_how_close()
+    build_weather_history()
     build_bigone(quakes)
+    build_shake_score(set(by_state))
 
     # Committed feature data assets (built by features_data.py) are
     # copied verbatim into dist/data/ for the client-side tools.
@@ -2397,6 +2967,8 @@ def main():
         seg = path.split("/", 1)[0]
         if seg == "earthquakes":
             return "earthquakes"
+        if seg == "counties":
+            return "counties"
         if seg in ("regions", "states", "alerts", "places"):
             return "regions"
         return "core"  # home, history/, articles/, about/, search/, ...
@@ -2412,7 +2984,7 @@ def main():
         sections.setdefault(sitemap_section(entry[0]), []).append(entry)
     index_items = []
     n_maps = 0
-    for name in ("core", "regions", "earthquakes"):
+    for name in ("core", "regions", "earthquakes", "counties"):
         entries = sections.get(name, [])
         if not entries:
             continue
