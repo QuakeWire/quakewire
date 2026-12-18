@@ -17,12 +17,13 @@ Every figure on every page comes from the stored feed data. Fields a feed
 did not publish are omitted, never estimated. Internal links are relative
 so the site works from any domain (and straight off disk for inspection).
 """
+import calendar
 import json
 import os
 import shutil
 import sys
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import geo  # noqa: E402
@@ -1022,6 +1023,63 @@ def _clock_days(ms):
     return max(0, int((NOW.timestamp() * 1000 - ms) // 86400_000))
 
 
+def _clock_ymd(ms):
+    """Calendar-accurate (years, months, days) from the event's UTC
+    date to today's UTC date: full anniversary years first, then full
+    months from that anniversary (day-of-month anchored, clamped to
+    the target month's length), then the remaining days. Leap years
+    fall out of the real calendar — no 365/30-day approximations."""
+    a = dt(ms).date()
+    b = TODAY
+
+    def clamp(y, m, d):
+        return min(d, calendar.monthrange(y, m)[1])
+
+    years = b.year - a.year
+    if (b.year, b.month, b.day) < (b.year, a.month,
+                                   clamp(b.year, a.month, a.day)):
+        years -= 1
+    by, bm = a.year + years, a.month
+    months = (b.year - by) * 12 + (b.month - bm)
+    cy = by + (bm - 1 + months) // 12
+    cm = (bm - 1 + months) % 12 + 1
+    if (b.year, b.month, b.day) < (cy, cm, clamp(cy, cm, a.day)):
+        months -= 1
+        cy = by + (bm - 1 + months) // 12
+        cm = (bm - 1 + months) % 12 + 1
+    days = (b - date(cy, cm, clamp(cy, cm, a.day))).days
+    return years, months, days
+
+
+def _clock_fmt(ms):
+    """Elapsed-time label for the Big One Clock: once a full year has
+    passed, years/months/days (zero months dropped, days always
+    shown); under a year, the plain total day count as before."""
+    years, months, days = _clock_ymd(ms)
+    if years < 1:
+        return f"{_clock_days(ms):,} days"
+
+    def u(n, s):
+        return f"{n:,} {s}" + ("" if n == 1 else "s")
+
+    parts = [u(years, "year")]
+    if months:
+        parts.append(u(months, "month"))
+    parts.append(u(days, "day"))
+    return ", ".join(parts)
+
+
+def _clock_tick_str(ms):
+    """The live-tick line as initially rendered server-side (the
+    page's JavaScript takes over within a second): total elapsed
+    days, hours, minutes and seconds."""
+    s = max(0, int(NOW.timestamp() - ms / 1000))
+    d, s = divmod(s, 86400)
+    h, s = divmod(s, 3600)
+    m, sec = divmod(s, 60)
+    return f"{d:,} days, {h} hours, {m} minutes and {sec:02d} seconds"
+
+
 def weather_history_js():
     return """
 <script>
@@ -1626,7 +1684,7 @@ def build_bigone(store_quakes):
         when = dt(ev["time_ms"])
         return (f'<strong>M{ev["mag"]:.1f}</strong> — {place}<br>'
                 f'<span class="small">{when.strftime("%B %-d, %Y")} '
-                f'({_clock_days(ev["time_ms"]):,} days ago)</span>')
+                f'({_clock_fmt(ev["time_ms"])} ago)</span>')
 
     ranked, fallback = [], []
     for name, rec in states.items():
@@ -1700,17 +1758,61 @@ rebuilds (every 30 minutes) and tick live while you read.</p></div>
     tick_js = """
 <script>
 (function() {
-  var el = document.getElementById("clock-tick");
-  if (!el) { return; }
-  var t0 = parseInt(el.getAttribute("data-ms"), 10);
+  var head = document.getElementById("clock-headline");
+  if (!head) { return; }
+  var sub = document.getElementById("clock-tick");
+  var t0 = parseInt(head.getAttribute("data-ms"), 10);
   function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function dim(y, m) {
+    return [31, (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0))
+      ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m];
+  }
+  function clampD(y, m, d) { return Math.min(d, dim(y, m)); }
+  function ymd(now) {
+    var a = new Date(t0), b = new Date(now);
+    var y1 = a.getUTCFullYear(), mo1 = a.getUTCMonth(),
+        d1 = a.getUTCDate();
+    var y2 = b.getUTCFullYear(), mo2 = b.getUTCMonth(),
+        d2 = b.getUTCDate();
+    var today = Date.UTC(y2, mo2, d2);
+    var years = y2 - y1;
+    if (Date.UTC(y2, mo1, clampD(y2, mo1, d1)) > today) { years--; }
+    var by = y1 + years, bm = mo1;
+    var months = (y2 - by) * 12 + (mo2 - bm);
+    var tot = bm + months;
+    var cy = by + Math.floor(tot / 12), cm = tot % 12;
+    if (Date.UTC(cy, cm, clampD(cy, cm, d1)) > today) {
+      months--;
+      tot = bm + months;
+      cy = by + Math.floor(tot / 12); cm = tot % 12;
+    }
+    var days = Math.round((today
+      - Date.UTC(cy, cm, clampD(cy, cm, d1))) / 86400000);
+    return {years: years, months: months, days: days};
+  }
+  function unit(n, s) {
+    return n.toLocaleString() + " " + s + (n === 1 ? "" : "s");
+  }
+  function fmtYMD(p) {
+    var parts = [unit(p.years, "year")];
+    if (p.months > 0) { parts.push(unit(p.months, "month")); }
+    parts.push(unit(p.days, "day"));
+    return parts.join(", ");
+  }
   function tick() {
-    var s = Math.max(0, Math.floor((Date.now() - t0) / 1000));
+    var now = Date.now();
+    var s = Math.max(0, Math.floor((now - t0) / 1000));
     var d = Math.floor(s / 86400); s -= d * 86400;
     var h = Math.floor(s / 3600); s -= h * 3600;
     var m = Math.floor(s / 60); var sec = s - m * 60;
-    el.textContent = d.toLocaleString() + " days, " + h + " hours, "
+    var tickStr = d.toLocaleString() + " days, " + h + " hours, "
       + m + " minutes and " + pad(sec) + " seconds";
+    if (ymd(now).years >= 1) {
+      head.textContent = fmtYMD(ymd(now));
+      if (sub) { sub.textContent = tickStr; }
+    } else {
+      head.textContent = tickStr;
+    }
   }
   tick();
   setInterval(tick, 1000);
@@ -1722,18 +1824,23 @@ rebuilds (every 30 minutes) and tick live while you read.</p></div>
         root = "../../"
         last, largest = rec.get("last"), rec.get("largest")
         if last:
-            days = _clock_days(last["time_ms"])
             when = dt(last["time_ms"])
             head = (f"{T.esc(name)}'s last magnitude {rec['threshold']:.0f} "
                     f"or larger earthquake was the "
                     f"<strong>M{last['mag']:.1f}</strong> near "
                     f"{T.esc(last['place'] or 'an unreported location')} on "
                     f"{when.strftime('%B %-d, %Y')} —")
+            sub = ""
+            if _clock_ymd(last["time_ms"])[0] >= 1:
+                sub = (f'<div class="l" id="clock-tick" '
+                       f'data-ms="{last["time_ms"]}">'
+                       f'{_clock_tick_str(last["time_ms"])}</div>')
             counter = (f'<div class="card" style="text-align:center">'
                        f'<div class="stat" style="display:inline-block">'
-                       f'<div class="n" id="clock-tick" '
+                       f'<div class="n" id="clock-headline" '
                        f'data-ms="{last["time_ms"]}">'
-                       f'{days:,} days</div>'
+                       f'{_clock_fmt(last["time_ms"])}</div>'
+                       f'{sub}'
                        f'<div class="l">and counting</div></div></div>')
             facts = [("Clock threshold",
                       f"Magnitude {rec['threshold']:.0f} or larger"),
@@ -1741,8 +1848,9 @@ rebuilds (every 30 minutes) and tick live while you read.</p></div>
                       f"M{last['mag']:.1f} — "
                       f"{T.esc(last['place'] or '—')}"),
                      ("Date", when.strftime("%B %-d, %Y")),
-                     ("Days since", f"{days:,} (recomputed on every "
-                      f"site rebuild, and ticking live above)"),
+                     ("Time since",
+                      f"{_clock_fmt(last['time_ms'])} (recomputed on "
+                      f"every site rebuild, and ticking live above)"),
                      (f"Count since 1900", str(rec["count"]))]
             if rec.get("avg_gap_years"):
                 facts.append(("Average gap between them",
@@ -1826,8 +1934,8 @@ def clock_teaser():
         return ""
     lis = "".join(
         f'<li><strong><a href="clock/{geo.slugify(n)}/index.html">'
-        f'{T.esc(n)}</a></strong> — {_clock_days(r["last"]["time_ms"]):,} '
-        f'days since its M{r["last"]["mag"]:.1f} '
+        f'{T.esc(n)}</a></strong> — {_clock_fmt(r["last"]["time_ms"])} '
+        f'since its M{r["last"]["mag"]:.1f} '
         f'({dt(r["last"]["time_ms"]).strftime("%Y")})</li>'
         for n, r in ranked)
     return ('<div class="card"><h2>The Big One Clock</h2>'
