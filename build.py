@@ -1954,12 +1954,22 @@ def build_home(quakes, alerts, major_alerts, articles=()):
     latest = page_q[:20]
     top_today = sorted(today_q, key=lambda q: -q["mag"])[:5]
 
+    if biggest:
+        hot = biggest["mag"] is not None and biggest["mag"] >= 7
+        biggest_stat = (
+            f'<div class="stat{" hot" if hot else ""}">'
+            f'<div class="n">M{mag_str(biggest)}</div>'
+            f'<div class="l">Largest today</div>'
+            f'<div class="p"><a href="earthquakes/{biggest["id"]}/index.html">'
+            f'{T.esc(biggest["place"] or "Unknown location")}</a></div></div>')
+    else:
+        biggest_stat = ('<div class="stat"><div class="n">—</div>'
+                        '<div class="l">Largest today</div></div>')
     stats = (
         '<div class="stats">'
         f'<div class="stat"><div class="n">{len(today_q)}</div>'
         f'<div class="l">Significant earthquakes today (UTC)</div></div>'
-        f'<div class="stat"><div class="n">{"M" + mag_str(biggest) if biggest else "—"}</div>'
-        f'<div class="l">Largest today</div></div>'
+        f'{biggest_stat}'
         f'<div class="stat"><div class="n">{len(major_alerts)}</div>'
         f'<div class="l">Major US weather warnings active</div></div>'
         f'<div class="stat"><div class="n">{len(alerts)}</div>'
@@ -1972,13 +1982,19 @@ def build_home(quakes, alerts, major_alerts, articles=()):
                     if q["lat"] is not None
                     and now_ms - q["time_ms"] <= 7 * 86400_000),
                    key=lambda q: -(q["mag"] or 0))[:400]
+    # Map centre defaults to today's largest earthquake when it has
+    # coordinates, so the day's main event is what the map opens on.
+    if biggest and biggest["lat"] is not None and biggest["lon"] is not None:
+        map_center = (biggest["lat"], biggest["lon"])
+    else:
+        map_center = (22, 8)
     home_map = map_card(
         "Earthquakes on the map — last 7 days",
         [{"lat": q["lat"], "lon": q["lon"], "mag": q["mag"],
           "place": q["place"] or "Unknown location",
           "href": f"earthquakes/{q['id']}/index.html",
           "when": fmt_dt(q["time_ms"])} for q in last7],
-        center=(22, 8), zoom=2, tall=True)
+        center=map_center, zoom=2, tall=True)
 
     # Charts: significant quakes per day, and the M4.5+ magnitude split.
     series = daily_series(page_q, 30)

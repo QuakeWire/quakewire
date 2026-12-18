@@ -79,6 +79,8 @@ border-radius:4px;padding:1px 6px;background:#e8f3ea;color:var(--grn)}
 .stat{background:#fff;border:1px solid var(--line);border-radius:8px;
 padding:10px 16px;min-width:150px}
 .stat .n{font-size:24px;font-weight:700}.stat .l{font-size:12px;color:var(--mut)}
+.stat .p{font-size:12.5px;margin-top:2px}
+.stat.hot{border:2px solid var(--red)}
 .small{font-size:14px;color:var(--mut)}
 ul.events{list-style:none;padding:0;margin:0}
 ul.events li{padding:7px 0;border-bottom:1px solid var(--line)}
