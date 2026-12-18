@@ -324,6 +324,11 @@ def map_card(title, points, center=None, zoom=None, tall=False):
     : m >= 4 ? "#ffab00" : "#00c853"; }
   var pts = __PAYLOAD__;
   pts.forEach(function(p) {
+    if (p[2] != null && p[2] >= 7) {
+      L.circleMarker([p[0], p[1]],
+        {radius: Math.min(36, p[2] * 3.6), color: col(p[2]), weight: 2.5,
+         fill: false, interactive: false, className: "quake-pulse"}).addTo(map);
+    }
     var c = L.circleMarker([p[0], p[1]],
       {radius: Math.max(4, Math.min(20, (p[2] || 2) * 2)),
        color: col(p[2]), weight: 1.5, fillColor: col(p[2]), fillOpacity: 0.46});
