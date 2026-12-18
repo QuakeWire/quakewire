@@ -1014,6 +1014,262 @@ file. Your ZIP code is used only in your browser.</p>
          body, "tool_how_close", freq="daily", head_extra=og)
 
 
+CLOCK_SENTENCE = ("A long quiet period does not make an earthquake more "
+                  "likely tomorrow. This clock measures history, not odds.")
+
+
+def _clock_days(ms):
+    return max(0, int((NOW.timestamp() * 1000 - ms) // 86400_000))
+
+
+def build_bigone(store_quakes):
+    """The Big One Clock: hub + one page per state/territory, from the
+    committed data/bigone.json (features_data.py, USGS FDSN catalog
+    from 1900), refreshed by any newer qualifying event already in the
+    live store. Days-since is re-derived on every build; the per-page
+    counter also ticks live in the browser."""
+    path = os.path.join(HERE, "data", "bigone.json")
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8") as fh:
+        asset = json.load(fh)
+    states = asset["states"]
+    meta = asset.get("meta") or {}
+
+    # A newer qualifying event in the live store supersedes the
+    # backfilled "last" for its state (same assignment the site uses).
+    for q in store_quakes:
+        st = q.get("state")
+        if not st or st not in states or q.get("mag") is None:
+            continue
+        rec = states[st]
+        if rec.get("threshold") is None:
+            continue
+        if q["mag"] >= rec["threshold"] and (
+                rec["last"] is None
+                or q["time_ms"] > rec["last"]["time_ms"]):
+            rec["last"] = {"id": q["id"], "mag": q["mag"],
+                           "place": q["place"], "time_ms": q["time_ms"]}
+            rec["count"] = (rec.get("count") or 0) + 1
+            rec["from_store"] = True
+
+    def ev_line(ev, root):
+        place = T.esc(ev["place"] or "Unknown location")
+        when = dt(ev["time_ms"])
+        return (f'<strong>M{ev["mag"]:.1f}</strong> — {place}<br>'
+                f'<span class="small">{when.strftime("%B %-d, %Y")} '
+                f'({_clock_days(ev["time_ms"]):,} days ago)</span>')
+
+    ranked, fallback = [], []
+    for name, rec in states.items():
+        if rec.get("last"):
+            ranked.append((name, rec))
+        else:
+            fallback.append((name, rec))
+    ranked.sort(key=lambda t: -t[1]["last"]["time_ms"])
+    fallback.sort(key=lambda t: -(t[1]["largest"]["mag"]
+                                  if t[1].get("largest") else 0))
+
+    rows = []
+    for name, rec in ranked:
+        ev = rec["last"]
+        rows.append(
+            f'<tr><td><a href="{geo.slugify(name)}/index.html">'
+            f'{T.esc(name)}</a></td>'
+            f'<td>M{rec["threshold"]:.0f}+</td>'
+            f'<td>{ev_line(ev, "../")}</td>'
+            f'<td>{rec["count"]}</td></tr>')
+    fb_rows = []
+    for name, rec in fallback:
+        lg = rec.get("largest")
+        cell = (ev_line(lg, "../") if lg else
+                "No earthquake of magnitude 3 or larger in the USGS "
+                "catalog for this area")
+        fb_rows.append(
+            f'<tr><td><a href="{geo.slugify(name)}/index.html">'
+            f'{T.esc(name)}</a></td><td>{cell}</td></tr>')
+    hub = f"""
+<h1 class="ptitle">The Big One Clock</h1>
+<p>How long has it been since each US state's last <em>big</em>
+earthquake? The clock below counts the days since every state's most
+recent magnitude 7 or larger earthquake — or magnitude 6 or larger for
+the states with no 7 on record since 1900 — from the USGS catalog.
+It ticks because history keeps moving, not because anything is due.</p>
+{T.notice_box()}
+<div class="card"><h2>The honest bit — read this first</h2>
+<p><strong>{CLOCK_SENTENCE}</strong> Earthquakes do not run on a
+schedule, and a state that has been quiet for a century is not storing
+up a bigger one. The averages on these pages describe the past spacing
+of a state's big earthquakes; they are not a forecast, a probability,
+or a warning. For preparedness guidance, see the articles section and
+the official sources.</p></div>
+<div class="card"><h2>Longest since the last big one</h2>
+<table class="list"><tr><th>State</th><th>Clock threshold</th>
+<th>Last big earthquake</th><th>Count since 1900</th></tr>
+{''.join(rows)}
+</table></div>
+<div class="card"><h2>No magnitude 6+ since 1900</h2>
+<p>These states and territories have no magnitude 6 or larger
+earthquake in the USGS catalog from 1900 onward. Their clocks show the
+largest earthquake the catalog does hold for them.</p>
+<table class="list"><tr><th>State</th><th>Largest recorded</th></tr>
+{''.join(fb_rows)}
+</table></div>
+<div class="card"><h2>Method and sources</h2>
+<p class="small">{T.esc(meta.get('source', ''))} Catalog searched
+{ T.esc(meta.get('fetched', '')) }. Pre-1900 earthquakes are outside
+this catalog window, and the early decades are less complete outside
+the western United States — the pages say "since 1900" wherever a
+count is given. Day counts are recomputed every time this site
+rebuilds (every 30 minutes) and tick live while you read.</p></div>
+"""
+    emit("clock/", "The Big One Clock — days since each state's last big earthquake | QuakeWire",
+         "How long since your state's last magnitude 7 (or 6) earthquake? "
+         "Day counts from the USGS catalog since 1900, with the honest "
+         "context: a long quiet period makes nothing more likely.",
+         hub, "clock_hub", freq="daily")
+
+    tick_js = """
+<script>
+(function() {
+  var el = document.getElementById("clock-tick");
+  if (!el) { return; }
+  var t0 = parseInt(el.getAttribute("data-ms"), 10);
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function tick() {
+    var s = Math.max(0, Math.floor((Date.now() - t0) / 1000));
+    var d = Math.floor(s / 86400); s -= d * 86400;
+    var h = Math.floor(s / 3600); s -= h * 3600;
+    var m = Math.floor(s / 60); var sec = s - m * 60;
+    el.textContent = d.toLocaleString() + " days, " + h + " hours, "
+      + m + " minutes and " + pad(sec) + " seconds";
+  }
+  tick();
+  setInterval(tick, 1000);
+})();
+</script>
+"""
+    for name, rec in states.items():
+        slug = geo.slugify(name)
+        root = "../../"
+        last, largest = rec.get("last"), rec.get("largest")
+        if last:
+            days = _clock_days(last["time_ms"])
+            when = dt(last["time_ms"])
+            head = (f"{T.esc(name)}'s last magnitude {rec['threshold']:.0f} "
+                    f"or larger earthquake was the "
+                    f"<strong>M{last['mag']:.1f}</strong> near "
+                    f"{T.esc(last['place'] or 'an unreported location')} on "
+                    f"{when.strftime('%B %-d, %Y')} —")
+            counter = (f'<div class="card" style="text-align:center">'
+                       f'<div class="stat" style="display:inline-block">'
+                       f'<div class="n" id="clock-tick" '
+                       f'data-ms="{last["time_ms"]}">'
+                       f'{days:,} days</div>'
+                       f'<div class="l">and counting</div></div></div>')
+            facts = [("Clock threshold",
+                      f"Magnitude {rec['threshold']:.0f} or larger"),
+                     ("Last big earthquake",
+                      f"M{last['mag']:.1f} — "
+                      f"{T.esc(last['place'] or '—')}"),
+                     ("Date", when.strftime("%B %-d, %Y")),
+                     ("Days since", f"{days:,} (recomputed on every "
+                      f"site rebuild, and ticking live above)"),
+                     (f"Count since 1900", str(rec["count"]))]
+            if rec.get("avg_gap_years"):
+                facts.append(("Average gap between them",
+                              f"about {rec['avg_gap_years']} years "
+                              f"(spacing of the recorded events only — "
+                              f"not a schedule and not a forecast)"))
+            if largest and largest is not last:
+                facts.append(("Largest of them",
+                              f"M{largest['mag']:.1f} — "
+                              f"{T.esc(largest['place'] or '—')}, "
+                              f"{dt(largest['time_ms']).strftime('%Y')}"))
+            usgs = (f"https://earthquake.usgs.gov/earthquakes/eventpage/"
+                    f"{T.esc(last['id'])}") if last.get("id") else \
+                "https://earthquake.usgs.gov"
+            facts.append(("Source", f'<a href="{usgs}">USGS event '
+                          f'record</a> (catalog from 1900)'))
+        else:
+            head = (f"{T.esc(name)} has <strong>no magnitude 6 or larger "
+                    f"earthquake</strong> in the USGS catalog from 1900 "
+                    f"onward, so its clock has nothing to count from.")
+            counter = ""
+            facts = [("Clock threshold",
+                      "Magnitude 6 or larger — none recorded since 1900")]
+            if largest:
+                when = dt(largest["time_ms"])
+                facts.append(("Largest in the catalog",
+                              f"M{largest['mag']:.1f} — "
+                              f"{T.esc(largest['place'] or '—')}, "
+                              f"{when.strftime('%B %-d, %Y')}"))
+            else:
+                facts.append(("Largest in the catalog",
+                              "No earthquake of magnitude 3 or larger "
+                              "is recorded for this area"))
+            facts.append(("Source", "USGS catalog (FDSN event service), "
+                          "searched from 1900"))
+        rows_html = "".join(f"<tr><th>{k}</th><td>{v}</td></tr>"
+                            for k, v in facts)
+        body = f"""
+<h1 class="ptitle">The Big One Clock — {T.esc(name)}</h1>
+<p>{head}</p>
+{counter}
+{T.notice_box()}
+<div class="card"><table>{rows_html}</table></div>
+<div class="card"><h2>What this clock does not say</h2>
+<p><strong>{CLOCK_SENTENCE}</strong> A state can pass its historical
+average gap by decades, or be interrupted tomorrow; both are normal.
+The count and the average describe the spacing of past earthquakes in
+the USGS catalog since 1900 — nothing here estimates the chance of an
+earthquake on any date. For what to do in one, see
+<a href="{root}articles/what-to-do-during-an-earthquake/index.html">our
+guide from official sources</a>, and for recent activity see
+<a href="{root}states/{slug}/index.html">earthquakes in
+{T.esc(name)}</a>.</p>
+<p><a href="../index.html">← The Big One Clock for every state</a></p>
+</div>
+{tick_js if last else ""}
+"""
+        emit(f"clock/{slug}/",
+             f"The Big One Clock — {name}: days since the last big earthquake | QuakeWire",
+             f"Days since {name}'s last magnitude "
+             f"{(rec['threshold'] or 6):.0f}+ earthquake, from the USGS "
+             f"catalog since 1900 — history, not odds.",
+             body, "clock_page", freq="daily")
+
+
+def clock_teaser():
+    """Homepage card for the Big One Clock: the three states whose last
+    big earthquake is longest ago, from data/bigone.json when present."""
+    path = os.path.join(HERE, "data", "bigone.json")
+    if not os.path.exists(path):
+        return ""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            states = json.load(fh)["states"]
+    except Exception:  # noqa: BLE001 - a teaser must never break the home page
+        return ""
+    ranked = sorted(
+        ((n, r) for n, r in states.items() if r.get("last")),
+        key=lambda t: t[1]["last"]["time_ms"])[:3]
+    if not ranked:
+        return ""
+    lis = "".join(
+        f'<li><strong><a href="clock/{geo.slugify(n)}/index.html">'
+        f'{T.esc(n)}</a></strong> — {_clock_days(r["last"]["time_ms"]):,} '
+        f'days since its M{r["last"]["mag"]:.1f} '
+        f'({dt(r["last"]["time_ms"]).strftime("%Y")})</li>'
+        for n, r in ranked)
+    return ('<div class="card"><h2>The Big One Clock</h2>'
+            '<p class="small">How long since each state\'s last big '
+            'earthquake? The longest waits right now:</p>'
+            '<ul class="events">' + lis + '</ul>'
+            '<p><a href="clock/index.html">The Big One Clock for every '
+            'state →</a></p></div>')
+
+
 def build_home(quakes, alerts, major_alerts, articles=()):
     root = ""
     page_q = [q for q in quakes if q["page"]]
@@ -1084,6 +1340,7 @@ def build_home(quakes, alerts, major_alerts, articles=()):
 {stats}
 {watch_card()}
 {how_close_card(root)}
+{clock_teaser()}
 {home_map}
 <div class="card"><h2>Earthquakes near you</h2>
 <p class="small">Search a year of significant earthquakes around any place —
@@ -2070,6 +2327,7 @@ def main():
     build_search_and_data(quakes, sorted(by_state.keys()),
                           [n for n, _ in region_list])
     build_how_close()
+    build_bigone(quakes)
 
     # Committed feature data assets (built by features_data.py) are
     # copied verbatim into dist/data/ for the client-side tools.

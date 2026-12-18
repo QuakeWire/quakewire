@@ -105,7 +105,6 @@ def fetch_json(url, cache_name, timeout=180):
 def today_iso():
     return datetime.now(timezone.utc).date().isoformat()
 
-
 def haversine_km(lat1, lon1, lat2, lon2):
     r = 6371.0
     p1, p2 = math.radians(lat1), math.radians(lat2)
@@ -181,9 +180,218 @@ def build_zcta():
           f"{os.path.getsize(path) / 1e6:.2f} MB")
 
 
+# ---------------------------------------------------------------- big one clock
+
+FDSN = "https://earthquake.usgs.gov/fdsnws/event/1/query"
+TIGERWEB_STATES = ("https://tigerweb.geo.census.gov/arcgis/rest/services/"
+                   "TIGERweb/State_County/MapServer/54/query?where=1%3D1"
+                   "&outFields=GEOID,NAME&returnGeometry=true"
+                   "&geometryPrecision=3&maxAllowableOffset=0.05&f=geojson")
+
+# FDSN query regions for the clock: generous boxes around US territory;
+# events are assigned to states by place name first, then by true
+# Census state boundaries (point-in-polygon), never by box alone.
+_BIGONE_REGIONS = [
+    ("conus", (24.0, 50.0, -125.0, -66.0)),
+    ("ak-w", (51.0, 72.0, -180.0, -129.0)),
+    ("ak-e", (51.0, 72.0, 172.0, 180.0)),
+    ("hi", (18.0, 23.5, -161.5, -154.0)),
+    ("prvi", (16.5, 20.0, -68.5, -64.0)),
+    ("gump", (10.5, 21.0, 142.0, 147.5)),
+    ("as", (-15.5, -13.0, -173.5, -168.0)),
+]
+
+
+def _ring_contains(ring, x, y):
+    inside = False
+    j = len(ring) - 1
+    for i in range(len(ring)):
+        xi, yi = ring[i][0], ring[i][1]
+        xj, yj = ring[j][0], ring[j][1]
+        if ((yi > y) != (yj > y)
+                and x < (xj - xi) * (y - yi) / (yj - yi) + xi):
+            inside = not inside
+        j = i
+    return inside
+
+
+class StateShapes:
+    """Census state polygons (generalised) for point assignment."""
+
+    def __init__(self, geojson):
+        self.shapes = []  # (name, [(ring_bbox, [rings])]) per polygon part
+        for f in geojson.get("features", []):
+            name = f["properties"]["NAME"]
+            if name == "U.S. Virgin Islands":
+                name = "Virgin Islands"
+            g = f.get("geometry") or {}
+            polys = (g["coordinates"] if g["type"] == "MultiPolygon"
+                     else [g["coordinates"]] if g["type"] == "Polygon"
+                     else [])
+            parts = []
+            for poly in polys:
+                xs = [p[0] for ring in poly for p in ring]
+                ys = [p[1] for ring in poly for p in ring]
+                if xs:
+                    parts.append(((min(xs), min(ys), max(xs), max(ys)), poly))
+            self.shapes.append((name, parts))
+
+    def state_of(self, lat, lon):
+        for cand in (lon, lon - 360.0, lon + 360.0):
+            for name, parts in self.shapes:
+                for (x0, y0, x1, y1), poly in parts:
+                    if not (x0 <= cand <= x1 and y0 <= lat <= y1):
+                        continue
+                    if not _ring_contains(poly[0], cand, lat):
+                        continue
+                    if any(_ring_contains(hole, cand, lat)
+                           for hole in poly[1:]):
+                        continue
+                    return name
+        return None
+
+
+def _fdsn(params, cache_name, timeout=180):
+    url = FDSN + "?" + urllib.parse.urlencode(params)
+    return fetch_json(url, cache_name, timeout=timeout)
+
+
+def _assign_state(place, lat, lon, shapes):
+    """USGS place name first (the site's standing rule); otherwise the
+    Census state boundary the epicentre falls inside; otherwise None."""
+    sys.path.insert(0, HERE)
+    import geo as G
+    named = G.state_from_place(place)
+    if named is not None:
+        return named
+    if G.names_foreign_place(place):
+        return None
+    return shapes.state_of(lat, lon)
+
+
+def _region_events(minmag, shapes, tag):
+    out = []
+    for label, (a, b, c, d) in _BIGONE_REGIONS:
+        data = _fdsn({"format": "geojson", "starttime": "1900-01-01",
+                      "minmagnitude": minmag, "orderby": "time-asc",
+                      "limit": 20000, "minlatitude": a, "maxlatitude": b,
+                      "minlongitude": c, "maxlongitude": d},
+                     f"bigone-{tag}-{label}.json")
+        for f in data.get("features", []):
+            p = f.get("properties") or {}
+            coords = (f.get("geometry") or {}).get("coordinates") or []
+            if len(coords) < 2 or p.get("mag") is None \
+                    or p.get("time") is None:
+                continue
+            st = _assign_state(p.get("place"), coords[1], coords[0], shapes)
+            if st:
+                out.append({"id": f.get("id"), "mag": p["mag"],
+                            "place": p.get("place"),
+                            "time_ms": p["time"], "state": st})
+        time.sleep(0.3)
+    # the AK region pair overlaps nothing, but dedupe defensively
+    seen, uniq = set(), []
+    for e in out:
+        if e["id"] not in seen:
+            seen.add(e["id"])
+            uniq.append(e)
+    return uniq
+
+
+def build_bigone():
+    sys.path.insert(0, HERE)
+    import geo as G
+    shapes = StateShapes(fetch_json(TIGERWEB_STATES, "tigerweb-states.json",
+                                    timeout=300))
+    by_state = {}
+    m7 = _region_events(7, shapes, "m7")
+    m6 = [e for e in _region_events(6, shapes, "m6") if e["mag"] < 7.0]
+    for e in m7 + m6:
+        by_state.setdefault(e["state"], []).append(e)
+    for evs in by_state.values():
+        evs.sort(key=lambda e: e["time_ms"])
+
+    boxes = dict(G.STATE_BBOX)
+    boxes["American Samoa"] = (-14.55, -13.75, -172.3, -169.4)
+    boxes["Northern Mariana Islands"] = (13.0, 20.6, 144.5, 146.6)
+    names = sorted(set(G.US_STATES) | {"American Samoa",
+                                       "Northern Mariana Islands"})
+    states = {}
+    for name in names:
+        evs = by_state.get(name, [])
+        big = [e for e in evs if e["mag"] >= 7.0]
+        mid = [e for e in evs if e["mag"] >= 6.0]
+        rec = {"threshold": None, "last": None, "count": 0,
+               "first_year": None, "avg_gap_years": None, "largest": None}
+        chosen, threshold = (big, 7.0) if big else (mid, 6.0) if mid \
+            else ([], None)
+        if chosen:
+            rec["threshold"] = threshold
+            rec["count"] = len(chosen)
+            rec["last"] = chosen[-1]
+            rec["largest"] = max(chosen, key=lambda e: e["mag"])
+            rec["first_year"] = datetime.fromtimestamp(
+                chosen[0]["time_ms"] / 1000, timezone.utc).year
+            if len(chosen) >= 2:
+                span_ms = chosen[-1]["time_ms"] - chosen[0]["time_ms"]
+                rec["avg_gap_years"] = round(
+                    span_ms / (len(chosen) - 1) / (365.25 * 86400_000), 1)
+        else:
+            # No M6+ since 1900: the largest the catalog holds for the
+            # state (its own box, name/boundary assignment as above).
+            bbox = boxes.get(name)
+            if bbox is not None:
+                data = _fdsn(
+                    {"format": "geojson", "starttime": "1900-01-01",
+                     "minmagnitude": 3, "orderby": "magnitude",
+                     "limit": 200, "minlatitude": bbox[0],
+                     "maxlatitude": bbox[1], "minlongitude": bbox[2],
+                     "maxlongitude": bbox[3]},
+                    f"bigone-{G.slugify(name)}-big.json")
+                best = None
+                for f in data.get("features", []):
+                    p = f.get("properties") or {}
+                    coords = (f.get("geometry") or {}).get(
+                        "coordinates") or []
+                    if len(coords) < 2 or p.get("mag") is None:
+                        continue
+                    if _assign_state(p.get("place"), coords[1],
+                                     coords[0], shapes) != name:
+                        continue
+                    if best is None or p["mag"] > best["mag"]:
+                        best = {"id": f.get("id"), "mag": p["mag"],
+                                "place": p.get("place"),
+                                "time_ms": p.get("time")}
+                rec["largest"] = best
+                time.sleep(0.3)
+        states[name] = rec
+        last = rec["last"]
+        print(f"  {name}: threshold {rec['threshold']}, "
+              f"count {rec['count']}, last "
+              f"{(last['mag'], last['place']) if last else rec['largest']}")
+    asset = {
+        "meta": {
+            "source": ("USGS FDSN event service (ComCat), queried "
+                       "December 2026; catalog window from 1900-01-01. "
+                       "An event counts for a state when the USGS place "
+                       "string names it, or its epicentre falls inside "
+                       "the state's Census boundary."),
+            "fetched": today_iso(),
+        },
+        "states": states,
+    }
+    path = os.path.join(DATA, "bigone.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(asset, fh, ensure_ascii=False, separators=(",", ":"))
+    print(f"  wrote {path}: {len(states)} states/territories")
+
+
 if __name__ == "__main__":
     which = sys.argv[1] if len(sys.argv) > 1 else "all"
     if which in ("zcta", "all"):
         print("== zcta ==")
         build_zcta()
+    if which in ("bigone", "all"):
+        print("== bigone ==")
+        build_bigone()
     print("done:", which)
