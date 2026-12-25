@@ -271,6 +271,7 @@ This site is not affiliated with USGS or NOAA. Figures are reproduced
 exactly as the agencies published them; if a feed did not publish a
 number, this site does not invent one.</p>
 <p>Sister sites: <a href="https://tornadowire.net/">TornadoWire</a> — tornado warnings now and every recorded US tornado since 1950, and <a href="https://recallwire.net/">RecallWire</a> — every US food, drug, product and vehicle recall.</p>
+<p class="small"><a href="{root}privacy/index.html">Privacy</a> · <a href="{root}about/index.html">About &amp; Sources</a></p>
 {ga_note()}<p class="small">Page generated {esc(build_stamp)} UTC. Data refreshes automatically.</p>
 </div></footer>
 <script>
