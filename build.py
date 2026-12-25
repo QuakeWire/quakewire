@@ -2861,7 +2861,9 @@ emergency, call 911.</p>
 <p>This site uses Google Analytics to measure traffic in aggregate.
 Google Analytics sets cookies in your browser to count visits and see
 which pages are read. It does not identify individual visitors to us,
-and this site collects no names, accounts or contact details.</p>
+and this site collects no names, accounts or contact details. The
+full policy is on the <a href="../privacy/index.html">Privacy
+page</a>.</p>
 <p>Edited by Morgan Hill, a freelance writer with a B.S. in Biology
 (University of Virginia / Virginia Commonwealth University).</p>
 </div>
@@ -2870,6 +2872,67 @@ and this site collects no names, accounts or contact details.</p>
          "How QuakeWire works: automated republication of USGS earthquake "
          "data and National Weather Service alerts, with sources and coverage notes.",
          body, "about", freq="monthly")
+
+    if T.GA_ID:
+        analytics_section = """
+<h2>Google Analytics and cookies</h2>
+<p>This site uses Google Analytics 4 to measure traffic in aggregate:
+which pages are visited, how often, and in roughly what numbers. It
+is how the site's editor can tell which parts of the site readers
+actually use.</p>
+<p>Google Analytics sets first-party cookies (the main one is called
+_ga and can last up to two years) and processes information including
+the pages you visit, your approximate location as derived from your
+IP address, your device and browser type, the site that referred you,
+and how long you spend on pages. Google Analytics 4 does not store
+your IP address. The data is used only in aggregate, to understand
+readership; no advertising features are enabled, the data is not
+sold, and it is never used to try to identify an individual
+visitor.</p>
+<p>You can opt out of Google Analytics by installing Google's
+<a href="https://tools.google.com/dlpage/gaoptout">opt-out browser
+add-on</a>, or by blocking or deleting cookies in your browser
+settings. Google's own handling of the data is described in
+<a href="https://policies.google.com/privacy">Google's privacy
+policy</a> and in
+<a href="https://policies.google.com/technologies/partner-sites">how
+Google uses information from sites that use its services</a>.</p>
+"""
+    else:
+        analytics_section = ('<p class="small">This site currently runs '
+                             'no analytics or advertising cookies.</p>')
+    privacy = """
+<h1 class="ptitle">Privacy</h1>
+<div class="card">
+<p class="small">Last updated December 24, 2026.</p>
+<p>QuakeWire is a static website. It has no accounts, no comments,
+no sign-ups and no contact forms, and it does not collect personal
+information from visitors.</p>
+<h2>Hosting</h2>
+<p>The site is hosted on GitHub Pages, which, like any web host,
+processes standard server logs (including IP addresses) to serve
+pages; see
+<a href="https://docs.github.com/en/site-policy/privacy-policies/github-privacy-statement">GitHub's
+privacy statement</a> for how it handles that data.</p>
+""" + analytics_section + """
+<h2>Contact</h2>
+<p>Questions about this policy can be sent to
+<a href="mailto:support@quakewire.net">support@quakewire.net</a>.</p>
+<h2>Links to other sites</h2>
+<p>Links on this site lead to official sources (the U.S. Geological
+Survey, the National Weather Service and NOAA) and to sister sites
+in the same family (TornadoWire and RecallWire). Those sites have
+their own privacy practices.</p>
+<h2>Changes to this policy</h2>
+<p>If this policy changes, the updated version will be posted on
+this page with a new date at the top.</p>
+</div>
+"""
+    emit("privacy/", "Privacy",
+         "QuakeWire collects no personal information: no accounts, "
+         "no forms, no sign-ups. How hosting and Google Analytics "
+         "handle data, and how to opt out.",
+         privacy, "privacy_page", freq="monthly")
 
 
 # ---------- articles (editorial) ----------
